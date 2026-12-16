@@ -1,0 +1,51 @@
+@{
+    var editor = User.IsInRole("Editor");
+    var section = ViewContext.RouteData.Values["section"]?.ToString();
+    var topics = ViewContext.RouteData.Values["action"]?.ToString() == "Topics";
+}
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width,initial-scale=1"/>
+    <title>@ViewData["Title"]｜嶼釀後台</title>
+    <link rel="stylesheet" href="/app/bootstrap/bootstrap.min.css"/>
+    <link rel="stylesheet" href="/journal.css" asp-append-version="true"/>
+    <script src="/app/bootstrap/bootstrap.bundle.min.js" defer></script>
+    <script src="/desk.js" asp-append-version="true" defer></script>
+</head>
+<body class="@(editor ? "editor" : "login")">
+@if(editor){
+    <aside id="sidebar" class="offcanvas-lg offcanvas-start" tabindex="-1" aria-label="後台導覽">
+        <div class="offcanvas-header"><button class="btn-close btn-close-white ms-auto" data-bs-dismiss="offcanvas" data-bs-target="#sidebar" aria-label="關閉"></button></div>
+        <div class="offcanvas-body flex-column p-3">
+            <a class="logo" href="/">嶼釀 <small>ISLE JOURNAL</small></a>
+            <div class="side-label">網站管理</div>
+            <nav class="nav nav-pills flex-column gap-2">
+                <a href="/desk" class="nav-link @(!topics && section==null ? "active" : "")">▤　內容管理</a>
+                <a href="/desk/topics" class="nav-link @(topics ? "active" : "")">◇　分類管理</a>
+                <a href="/desk/bottles" class="nav-link @(section=="bottles" ? "active" : "")">◫　商品管理</a>
+                <a href="/desk/makers" class="nav-link @(section=="makers" ? "active" : "")">⌂　酒廠管理</a>
+                <a class="nav-link" href="/bottles">◫　酒款圖鑑 ↗</a>
+                <a class="nav-link" href="/">←　回到前台</a>
+            </nav>
+            <form method="post" action="/desk/logout" asp-antiforgery="true" class="mt-auto pt-4">
+                <button class="btn btn-outline-light w-100">登出編輯身分</button>
+            </form>
+        </div>
+    </aside>
+    <header class="navbar bg-white shadow-sm px-3 px-lg-5 py-3 sticky-top">
+      <div>
+        <button class="btn d-lg-none" data-bs-toggle="offcanvas" data-bs-target="#sidebar" aria-label="開啟導覽">☰</button>
+        <button class="btn d-none d-lg-inline-block" id="toggleSidebar" aria-label="收合導覽">☰</button>
+        <span class="text-secondary d-none d-sm-inline">網站管理　/　</span>@ViewData["Title"]
+      </div>
+      <a href="/">前台 ↗　<span class="avatar">H</span></a>
+    </header>
+}
+<main class="container-fluid px-3 px-lg-5 py-4">
+    @if(TempData["Notice"] is string message){ <div class="alert alert-light border" role="status">@message</div> }
+    @RenderBody()
+</main>
+</body>
+</html>

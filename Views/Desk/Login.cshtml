@@ -1,0 +1,15 @@
+@model bool
+@{ ViewData["Title"]="編輯登入"; }
+<section class="card mx-auto login-card">
+  <div class="card-body p-4 p-md-5">
+    <small class="text-uppercase">ISLE JOURNAL　/　EDITOR</small>
+    <h1 class="my-4">嶼釀編輯後台</h1>
+    @if(Model){
+        <p>本機示範使用虛構資料。儲存的文章、分類、商品和酒廠會保留在這台電腦。</p>
+        <form method="post" action="/desk/login" asp-antiforgery="true">
+            <button class="btn btn-brand w-100 my-3">以示範編輯身分進入 →</button>
+        </form>
+    } else { <p>編輯功能已關閉。以 ISLE_DEMO=1 在本機啟動示範版即可使用。</p> }
+    <a href="/">← 返回前台</a>
+  </div>
+</section>

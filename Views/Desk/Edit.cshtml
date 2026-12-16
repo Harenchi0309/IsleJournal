@@ -1,0 +1,68 @@
+@model StoryForm
+@{
+    ViewData["Title"]=Model.Id==0?"新增貼文":"編輯貼文";
+    string[] covers = ["橙皮與方冰","杜松與山柑","橡木桶","山間茶園","霧嶺蒸餾所","晴丘酒莊","雪川酒造","麥浪工坊"];
+}
+<div class="d-flex align-items-center justify-content-between mb-4">
+  <h1>@ViewData["Title"]</h1><a class="btn btn-outline-brand" href="/desk">← 返回列表</a>
+</div>
+<form id="editor" method="post" action="/desk/save" asp-antiforgery="true">
+  <div asp-validation-summary="All" class="text-danger" role="alert"></div>
+  <input type="hidden" asp-for="Id"/><input type="hidden" asp-for="Revision"/>
+  <div class="row g-4">
+    <div class="col-xl-8">
+      <section class="card p-4">
+        <h2>文章內容</h2>
+        <label for="Title">標題</label><input class="form-control" asp-for="Title" maxlength="80" required/>
+        <label for="Summary">摘要</label><textarea class="form-control" asp-for="Summary" rows="3" maxlength="180" required></textarea>
+        <label for="Body">內文</label><textarea class="form-control" asp-for="Body" rows="16" maxlength="12000" required></textarea>
+        <div class="d-flex justify-content-between text-secondary small mt-2"><span>以 ## 加空格開始一行，可加入小標。</span><span id="words"></span></div>
+      </section>
+    </div>
+    <div class="col-xl-4">
+      <section class="card p-4">
+        <h2>發布設定</h2>
+        <label for="TopicId">分類</label>
+        <select class="form-select" asp-for="TopicId" required>
+          @foreach(Topic t in ViewBag.Topics){<option value="@t.Id">@t.Name@(t.Active?"":"（停用）")</option>}
+        </select>
+        <label for="Photo">封面圖</label>
+        <div id="cover" class="cover mb-2"></div>
+        <select asp-for="Photo" class="form-select">
+          @for(int i=0;i<covers.Length;i++){<option value="@i">@covers[i]</option>}
+        </select>
+        <label for="BottleId">關聯酒款</label>
+        <select class="form-select" asp-for="BottleId">
+          <option value="">無</option>
+          @foreach(Bottle b in ViewBag.Bottles){<option value="@b.Id">@b.Name@(b.Listed?"":"（已下架）")</option>}
+        </select>
+        @if(!Model.Published){
+          <label for="actionType">發布狀態</label>
+          <select name="actionType" class="form-select" id="actionType">
+            <option value="draft">儲存草稿</option><option value="schedule" selected="@(Model.Schedule!=null)">排程發布</option>
+            <option value="publish">立即發布</option>
+          </select>
+          <div id="schedule"><label for="Schedule">預定發布時間（台北）</label>
+            <input type="datetime-local" class="form-control" asp-for="Schedule" asp-format="{0:yyyy-MM-ddTHH:mm}"/>
+          </div>
+          <small class="text-secondary mt-2">儲存草稿會取消原有排程。</small>
+        }else{
+          <input type="hidden" name="actionType" value="publish"/>
+          <small class="text-secondary mt-3">這篇文章已發布，更新後讀者即可看到變更。</small>
+        }
+        <button type="button" class="btn btn-outline-brand mt-4" data-bs-toggle="modal" data-bs-target="#preview">預覽文章</button>
+        <button class="btn btn-brand mt-2" id="submitStory">@(Model.Published?"更新已發布文章":"儲存草稿")</button>
+      </section>
+    </div>
+  </div>
+</form>
+<div class="modal fade" id="preview" tabindex="-1" aria-label="文章預覽">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header"><span>文章預覽</span><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="關閉"></button></div>
+      <div class="modal-body p-4 p-md-5">
+        <small></small><h1></h1><div class="cover my-4"></div><blockquote></blockquote><div class="copy"></div><strong></strong>
+      </div>
+    </div>
+  </div>
+</div>

@@ -1,0 +1,75 @@
+# 嶼釀 · Isle Journal
+
+**從酒廠小卡走進產地，從一篇專欄找到一款酒。** 嶼釀是以虛構品牌製作的全端作品，前台提供酒廠探索、酒款圖鑑和品牌專欄，後台讓編輯管理商品、調整分類與排程發布。
+
+Vue 3 · Vite · ASP.NET Core 10 MVC · Bootstrap 5 · EF Core · SQLite
+
+[系統架構與 ER 圖](docs/architecture.md)　／　[API 與前台呼叫對照](docs/api.md)　／　[個人貢獻、素材與授權](docs/credits.md)　／　[整合測試](tests/local_flow.py)
+
+![嶼釀首頁，中央為霧嶺蒸餾所，下方五張小卡可切換酒廠](docs/screenshots/home.jpg)
+
+## 三分鐘看作品
+
+1. **從酒廠開始。** 在首頁點兩側小卡切換背景與文案，點中央卡進入酒廠。按下 SCROLL，觀察原料圖示依序進場。選「橡木時光」可看到兩款威士忌，選「一期一會」可看到當日推薦。
+2. **從酒款讀故事。** 打開「霧嶺 12 年單一麥芽」，查看產區、酒精濃度、容量、製程、風味及搭餐。點酒廠故事，從產地介紹回到相關專欄。收藏資訊保存在當前瀏覽器。
+3. **從後台驗證前台。** 在「內容管理」新增文章、指定分類與酒款，排程至台北時間下一分鐘。到期後重新整理專欄查看文章。將該酒廠下架，重新整理後文章仍可閱讀，關聯酒款和圖片入口會一起隱藏。重新上架酒廠後，原本已上架的商品才會回來。
+
+以下為本機桌機版實際畫面。點圖片可查看細節。
+
+| 七格蜂巢與分類推薦 | 酒款規格與風味筆記 |
+| --- | --- |
+| [![七格蜂巢選單](docs/screenshots/discover.jpg)](docs/screenshots/discover.jpg) | [![霧嶺 12 年單一麥芽詳情](docs/screenshots/bottle.jpg)](docs/screenshots/bottle.jpg) |
+
+| Bootstrap 內容管理 | 商品管理 | 酒廠管理 |
+| --- | --- | --- |
+| [![狀態、分類及排程](docs/screenshots/desk.jpg)](docs/screenshots/desk.jpg) | [![商品上下架](docs/screenshots/products.jpg)](docs/screenshots/products.jpg) | [![酒廠與旗下商品數](docs/screenshots/makers.jpg)](docs/screenshots/makers.jpg) |
+
+## 個人重構範圍
+
+過去在團隊專題參與首頁小卡、捲動動畫、蜂巢導覽與貼文分類操作。這次依據這些互動經驗重新設計前後台，另建資料模型、排程服務、圖片處理與整合測試。共用版型與其他成員的功能分開列在[貢獻說明](docs/credits.md)。
+
+| 設計問題 | 實作選擇 | 程式入口 |
+| --- | --- | --- |
+| 如何讓探索與篩選連貫 | Vue 計算推薦清單，圖鑑用網址保留條件，支援減少動態效果偏好 | [Home.vue](Client/src/Home.vue) · [Catalog.vue](Client/src/Catalog.vue) |
+| 如何防止排程發布後舊表單覆蓋新內容 | 排程以狀態和時間為更新條件，發布時遞增修訂編號，儲存時檢查版本 | [Journal.cs](Data/Journal.cs) · [DeskController.cs](Controllers/DeskController.cs) |
+| 下架如何影響文章和圖片 | 查詢時套用酒廠及商品的上架條件，保留原始關聯 | [Program.cs](Program.cs) · [CatalogController.cs](Controllers/CatalogController.cs) |
+| 如何處理上傳檔 | 先檢查格式與像素，解碼、轉正、縮圖，重新編碼成 JPEG | [Picture.cs](Data/Picture.cs) |
+
+## 本機啟動
+
+目前以 macOS 驗證。需要 .NET 10 SDK、Node.js 24、pnpm 11.25.0。第一次建置需取得 npm 與 NuGet 套件。在專案根目錄執行下列命令。
+
+```sh
+pnpm --dir Client install --frozen-lockfile
+pnpm --dir Client run build
+dotnet build -c Release
+ISLE_DEMO=1 dotnet run --no-build -c Release
+```
+
+開啟 [首頁](http://127.0.0.1:5186/) 或 [編輯後台](http://127.0.0.1:5186/desk)，選「以示範編輯身分進入」。首次啟動會建立 3 個分類、7 篇專欄、7 間酒廠與 10 款商品。按 Control+C 停止服務。完成建置後也可用 [Mac 啟動檔](啟動嶼釀.command) 開啟示範模式。
+
+- 只提供前台瀏覽時，省略 `ISLE_DEMO=1`。預設只監聽 `127.0.0.1:5186`，可用 `ISLE_PORT=5190` 更換連接埠。
+- 修改 Vue 後重新執行前端建置。Vite 與 Bootstrap 產物放在 `wwwroot/app/`，由同一個 ASP.NET Core 服務提供。
+- `Client/pnpm-workspace.yaml` 明確停用 esbuild 安裝腳本，建置使用鎖定的對應平台套件。安裝時請保留選用相依套件。
+- 本機編輯會保留在 `App_Data/`。該目錄含資料庫、上傳圖片與 Data Protection 金鑰，已排除於 Git。示範登入直接授予編輯角色，**僅供本機展示**。公開部署前需另設正式身分驗證、HTTPS、權限管理與金鑰保護。
+
+## 編輯操作
+
+- [內容管理](http://127.0.0.1:5186/desk)可預覽、存草稿、排程、直接發布或下架。內文採純文字，行首加 `## ` 代表小標。已發布文章可直接修訂，重新排程前需先下架。
+- [分類管理](http://127.0.0.1:5186/desk/topics)可新增、改名、停用和排序。拖曳或用箭頭改變順序後按「儲存排序」。停用會隱藏相關文章，排程仍會執行。
+- 先在[酒廠管理](http://127.0.0.1:5186/desk/makers)填寫名稱、產區與介紹，再到[商品管理](http://127.0.0.1:5186/desk/bottles)指定酒廠、類別、濃度與容量。新增資料預設下架。自訂類別會出現在圖鑑，蜂巢保留固定的五種酒類入口。
+- 酒廠建議橫圖，商品建議直圖。每張 JPG、PNG 或 WebP 上限 5 MiB，單邊上限 8192 像素，總像素上限 2,000 萬。編輯未選圖會保留舊圖，替換或移除時刪除舊的上傳圖。
+
+## 驗證方式
+
+完成 Release 建置後用 Python 3.12 執行。測試用自己的連接埠、暫存資料庫和金鑰，可與展示網站同時執行。
+
+```sh
+python3 tests/local_flow.py
+```
+
+整合測試涵蓋舊版模擬資料升級、重啟、示範登入開關、表單防偽、分類排序、排程、舊版編輯衝突、上下架連動、圖片替換及無效檔案。詳細流程見[架構文件](docs/architecture.md)。
+
+在 Git 工作目錄內安裝好 [Gitleaks 8.30.1](https://github.com/gitleaks/gitleaks/releases/tag/v8.30.1) 並放入 PATH 後，可另執行 `python3 tests/scan_candidates.py`。它檢查排除規則，把已追蹤與未被忽略的未追蹤檔案複製到暫存目錄，在本機掃描目前內容。歷史提交、暫存區獨有版本與圖片中的文字需另外檢查。
+
+[GitHub Actions 工作流程](.github/workflows/verify.yml)定義 macOS 建置及整合測試，可手動觸發，也適用於推送至 main 及 Pull Request。工作流程只做驗證，未設定部署。

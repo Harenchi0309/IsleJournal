@@ -1,0 +1,280 @@
+"""Integration smoke test for a Release build. Uses only temporary data."""
+import http.cookiejar
+import html
+import json
+import os
+import re
+import socket
+import sqlite3
+import subprocess
+import tempfile
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from contextlib import closing, contextmanager
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+with socket.socket() as probe:
+    probe.bind(('127.0.0.1', 0))
+    HOST = probe.getsockname()
+BASE = f'http://127.0.0.1:{HOST[1]}'
+LOCAL = ROOT / 'bin/local-runtime/dotnet'
+DLL = ROOT / 'bin/Release/net10.0/IsleJournal.dll'
+cookies = http.cookiejar.CookieJar()
+agent = urllib.request.build_opener(urllib.request.ProxyHandler({}),
+                                    urllib.request.HTTPCookieProcessor(cookies))
+
+
+def request(path, form=None, status=200):
+    data = urllib.parse.urlencode(form, doseq=True).encode() if form is not None else None
+    try:
+        with agent.open(BASE+path, data, timeout=8) as r:
+            assert r.status == status, (path, r.status, status)
+            text = r.read().decode()
+            return text if path.startswith('/api/') else html.unescape(text)
+    except urllib.error.HTTPError as e:
+        assert e.code == status, (path, e.code, status)
+        return ''
+
+
+def api(path):
+    return json.loads(request('/api/'+path))
+
+
+@contextmanager
+def server(folder, demo=True, keep_session=False):
+    if not keep_session:
+        cookies.clear()
+    with socket.socket() as sock:
+        if not sock.connect_ex(HOST):
+            raise RuntimeError('測試連接埠被占用，請重新執行。')
+    process = subprocess.Popen([str(LOCAL) if LOCAL.exists() else 'dotnet', str(DLL),
+                                '--contentRoot', str(folder)], cwd=folder,
+                               env={**os.environ, 'ISLE_DEMO':'1' if demo else '0','ISLE_PORT':str(HOST[1]),'Logging__LogLevel__Default':'Error'})
+    try:
+        for _ in range(450):
+            assert process.poll() is None, 'server stopped'
+            try:
+                if 'app/assets/' in request('/'):
+                    break
+            except urllib.error.URLError:
+                time.sleep(.1)
+        else:
+            raise RuntimeError('server not ready')
+        yield
+    finally:
+        if process.poll() is None:
+            process.terminate()
+        process.wait(timeout=10)
+
+
+def editor_flow():
+    assert len(api('bottles')) == 10 and len(api('makers')) == 7
+    assert api('bottles/5')['volume']==700 and api('makers/3')['english']=='MIST RIDGE'
+    assert len(api('stories')) == 7
+    assert all(s['topicId']==1 for s in api('stories?topic=1')) and api('stories?topic=1')
+    assert api('stories?topic=9999') == []
+    request('/api/stories?topic=invalid',status=400)
+    for path in ['bottles/5','makers/3']:
+        assert 'revision' not in api(path)
+    request('/api/bottles/12345',status=404)
+    request('/desk/login',{},400)
+    def token(page):
+        return re.search('name="__RequestVerificationToken"[^>]*value="([^"]+)"', page)[1]
+    desk=request('/desk/login',{'__RequestVerificationToken':token(request('/desk'))})
+    assert '內容管理' in desk and 'bootstrap.min.css' in desk
+    csrf={'__RequestVerificationToken':token(request('/desk/edit'))}
+    request('/desk/reorder',{**csrf,'ids':[3,2,1]})
+    assert [t['id'] for t in api('topics')]==[3,2,1]
+    request('/desk/reorder',{**csrf,'ids':[1,1,2]})
+    assert [t['id'] for t in api('topics')]==[3,2,1]
+    payload=dict(csrf,Title='測試甲',Summary='摘要',Body='## 小標\n測試內文',Photo=7,
+                 TopicId=1,BottleId=5,actionType='draft')
+    assert '/desk/edit/8' in request('/desk/save',payload)
+    request('/api/stories/8',status=404)
+    payload.update(Id=8,Revision=1,actionType='schedule',Schedule='2020-01-01T10:00')
+    assert 'validation-summary-errors' in request('/desk/save',payload)
+    payload['Schedule']=(datetime.now(timezone.utc)+timedelta(hours=8,seconds=4)).strftime('%Y-%m-%dT%H:%M:%S')
+    request('/desk/save',payload)
+    request('/api/stories/8',status=404)
+    for _ in range(15):
+        if len(api('stories'))==8:
+            break
+        time.sleep(1)
+    story=api('stories/8')
+    assert story['bottle']['id']==5 and story['title']=='測試甲'
+    payload.update(Title='舊版',Revision=2,actionType='publish')
+    request('/desk/save',payload)
+    assert api('stories/8')==story
+    payload.update(Title='更新',Revision=3)
+    request('/desk/save',payload)
+    assert api('stories/8')['title']=='更新' and api('stories/8')['publishedUtc']==story['publishedUtc']
+    topic=dict(csrf,id=1,name='測試分類',position=1)
+    request('/desk/topic',topic)
+    request('/api/stories/8',status=404)
+    request('/desk/topic',dict(topic,active='true'))
+    assert api('stories/8')['title']=='更新'
+    request('/desk/withdraw',dict(csrf,id=8,revision=4))
+    request('/api/stories/8',status=404)
+    print('PASS: CSRF, catalog, reorder, draft, schedule, stale edit, publish, hide/restore, withdraw')
+
+
+def catalog_flow():
+    import uuid
+    def token(path):
+        page=request(path)
+        val=re.search('name="__RequestVerificationToken"[^>]*value="([^"]+)"',page)[1]
+        return {'__RequestVerificationToken':val}
+    def upload(path, values, name, image):
+        boundary=uuid.uuid4().hex
+        parts=[f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode() for k,v in values.items()]
+        parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="Upload"; filename="{name}"\r\nContent-Type: image/png\r\n\r\n'.encode())
+        parts.extend([image,f'\r\n--{boundary}--\r\n'.encode()])
+        req=urllib.request.Request(BASE+path,data=b''.join(parts),
+              headers={'Content-Type':'multipart/form-data; boundary='+boundary})
+        with agent.open(req,timeout=15) as r:
+            text = r.read().decode()
+            return text if path.startswith('/api/') else html.unescape(text)
+    def check_photo(key):
+        with agent.open(BASE+'/media/'+key,timeout=5) as r:
+            assert r.headers.get_content_type()=='image/jpeg'
+            assert r.read().startswith(b'\xff\xd8')
+    assert '示範編輯' in request('/desk/bottles')
+    request('/desk/login',token('/desk/login'))
+    assert '酒廠管理' in request('/desk/makers')
+    csrf=token('/desk/makers/edit')
+    maker=dict(csrf,Name='山城酒廠',Description='測試介紹',Region='山城',Listed='true')
+    image=(ROOT/'wwwroot/images/journal.jpg').read_bytes()
+    for filename,data in [('bad.png',b'not a png'),('bad.svg',image),('bad.png',image),('big.jpg',bytes(5242881))]:
+        assert 'validation-summary-errors' in upload('/desk/makers/save',maker,filename,data)
+    assert len(api('makers'))==7
+    assert '山城酒廠' in upload('/desk/makers/save',maker,'cover.jpg',image)
+    m=api('makers/8')
+    assert m['name']=='山城酒廠'
+    check_photo(m['imageId'])
+    maker.update(Id=8,Revision=1,Name='山城新酒廠')
+    request('/desk/makers/save',maker)
+    assert api('makers/8')['name']=='山城新酒廠'
+    assert '山城新酒廠' in request('/desk/makers/edit/8')
+    product=dict(csrf,Name='測試酒',Kind='清酒',Volume=720,Abv='12.5',Description='介紹',MakerId=8,Listed='false')
+    assert 'validation-summary-errors' in request('/desk/bottles/save',dict(product,MakerId=9999))
+    assert '測試酒' in upload('/desk/bottles/save',product,'bottle.png',(ROOT/'wwwroot/images/bottles.png').read_bytes())
+    request('/api/bottles/11',status=404)
+    request('/bottles/11',status=404)
+    assert '測試酒' in request('/desk/bottles/edit/11')
+    def set_status(group,n,rev,listed):
+        return request('/desk/'+group+'/listing',dict(csrf,id=n,revision=rev,listed=str(listed)))
+    set_status('bottles',11,1,True)
+    b=api('bottles/11')
+    assert b['abv']==12.5 and b['makerId']==8
+    check_photo(b['imageId'])
+    product.update(Id=11,Revision=2,Listed='true',Name='新版酒名')
+    upload('/desk/bottles/save',product,'new.jpg',image)
+    updated=api('bottles/11')
+    assert updated['name']=='新版酒名' and updated['imageId']!=b['imageId']
+    request('/media/'+b['imageId'],status=404)
+    set_status('bottles',11,1,False)
+    assert api('bottles/11')==updated
+    set_status('makers',8,2,False)
+    for path in ['/api/makers/8','/makers/8','/api/bottles/11','/bottles/11',
+                 '/media/'+m['imageId'],'/media/'+updated['imageId']]:
+        request(path,status=404)
+    assert len(api('bottles'))==10
+    set_status('makers',8,3,True)
+    assert api('bottles/11')==updated
+    set_status('bottles',11,3,False)
+    request('/media/'+updated['imageId'],status=404)
+    set_status('makers',8,4,False)
+    set_status('makers',8,5,True)
+    request('/api/bottles/11',status=404)
+    set_status('makers',3,0,False)
+    assert api('stories/5')['bottle'] is None
+    assert next(x for x in api('stories') if x['id']==5)['bottleId'] is None
+    set_status('makers',3,1,True)
+    assert api('stories/5')['bottle']['id']==5
+    request('/desk/makers/save',dict(maker,Revision=6,ResetImage=True))
+    assert api('makers/8')['imageId'] is None
+    request('/media/'+m['imageId'],status=404)
+    print('PASS: editor authorization, new/edit, jpg/png upload and replacement, invalid images, listing, hidden media, story references')
+
+
+def old_schema(seed, folder, version):
+    """Build disposable V1/V2 fixtures entirely from the test's own seed."""
+    (folder/'App_Data').mkdir(parents=True)
+    (folder/'wwwroot').symlink_to(ROOT/'wwwroot',target_is_directory=True)
+    target = folder/'App_Data/journal.db'
+    with closing(sqlite3.connect(seed)) as source, closing(sqlite3.connect(target)) as db:
+        source.backup(db)
+        db.execute('DROP TABLE Images')
+        fields = {'Makers': ['Listed','ImageId','Revision'],
+                  'Bottles': ['Listed','ImageId','Revision']}
+        if version == 1:
+            db.executescript("""
+                DELETE FROM Stories WHERE Id > 4;
+                DELETE FROM Bottles WHERE Id > 4;
+                DELETE FROM Makers WHERE Id > 2;
+                UPDATE sqlite_sequence SET seq=4 WHERE name='Stories';
+            """)
+            fields['Makers'] += ['English','Heading','History','Technique','Ingredient']
+            fields['Bottles'] += ['English','Process','Nose','Palate','Finish','Pairing','Label','Abv','Volume']
+        for table, columns in fields.items():
+            for column in columns:
+                db.execute(f'ALTER TABLE {table} DROP COLUMN "{column}"')
+        db.execute(f'PRAGMA user_version={version}')
+        db.execute("UPDATE Stories SET Title='保留自訂標題' WHERE Id=1")
+        db.commit()
+        original = {}
+        for table in ['Stories','Topics','Makers','Bottles']:
+            columns = ','.join('"'+r[1]+'"' for r in db.execute(f'PRAGMA table_info({table})'))
+            query = f'SELECT {columns} FROM {table} ORDER BY Id'
+            original[query] = db.execute(query).fetchall()
+    with server(folder):
+        assert len(api('stories')) == 7 and len(api('makers')) == 7 and len(api('bottles')) == 10
+        assert api('stories/1')['title'] == '保留自訂標題'
+    with closing(sqlite3.connect(target)) as db:
+        assert db.execute('PRAGMA user_version').fetchone() == (3,)
+        assert not db.execute('PRAGMA foreign_key_check').fetchall()
+        for query, rows in original.items():
+            assert db.execute(query).fetchmany(len(rows)) == rows, query
+    print(f'PASS: generated V{version} to V3 migration preserved original records')
+
+
+def main():
+    if not __debug__:
+        raise RuntimeError('Tests require Python assertions enabled')
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        fresh = folder/'fresh'
+        fresh.mkdir()
+        (fresh/'wwwroot').symlink_to(ROOT/'wwwroot',target_is_directory=True)
+        with server(fresh, demo=False):
+            assert '編輯功能已關閉' in request('/desk')
+            assert 'bootstrap.min.css' in request('/desk/login')
+            assert 'Bootstrap' in request('/app/bootstrap/bootstrap.min.css')
+            assert len(api('makers')) == 7
+        print('PASS: demo disabled and Bootstrap available')
+        seed = fresh/'App_Data/journal.db'
+        old_schema(seed, folder/'v1', 1)
+        latest = folder/'v2'
+        old_schema(seed, latest, 2)
+        with server(latest):
+            catalog_flow()
+        with server(latest):
+            assert api('makers/8')['name']=='山城新酒廠'
+            request('/api/bottles/11',status=404)
+            assert len(api('makers'))==8
+        print('PASS: restart preserved listing and edits')
+        with server(fresh):
+            editor_flow()
+        assert any(c.name == 'isle.editor' for c in cookies)
+        with server(fresh, demo=False, keep_session=True):
+            for path in ['/desk','/desk/bottles','/desk/makers']:
+                assert '編輯功能已關閉' in request(path)
+        print('PASS: previous editor cookie rejected when demo is off')
+
+
+if __name__ == '__main__':
+    main()

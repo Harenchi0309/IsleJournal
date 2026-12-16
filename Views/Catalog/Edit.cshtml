@@ -1,0 +1,82 @@
+@model CatalogForm
+@{
+    bool maker=ViewBag.IsMaker;
+    var noun=maker?"酒廠":"商品";
+    var root=maker?"/desk/makers":"/desk/bottles";
+    string[] stock=["橙皮與方冰","杜松與山柑","橡木桶","山間茶園","蒸餾所","葡萄園","雪中酒藏","麥浪工坊"];
+    ViewData["Title"]=(Model.Id==0?"新增":"編輯")+noun;
+}
+<div class="d-flex align-items-center justify-content-between mb-4">
+  <h1>@ViewData["Title"]</h1><a class="btn btn-outline-brand" href="@root">← 返回列表</a>
+</div>
+<form method="post" id="catalogEditor" enctype="multipart/form-data" asp-antiforgery="true" action="@root/save">
+  <div asp-validation-summary="All" class="text-danger" role="alert"></div>
+  <input type="hidden" asp-for="Id"/><input type="hidden" asp-for="Revision"/>
+  <div class="row g-4">
+    <div class="col-lg-7 col-xl-8">
+      <section class="card p-4">
+        <h2>@(noun)資料</h2>
+        <label for="Name">@(noun)名稱 *</label><input class="form-control" asp-for="Name" maxlength="60" required/>
+        <label for="English">英文名稱</label><input class="form-control" asp-for="English" maxlength="90"/>
+        @if(maker){
+          <label for="Region">產區 *</label><input class="form-control" asp-for="Region" maxlength="60" required/>
+        }else{
+          <div class="row gx-3">
+            <div class="col-sm-6">
+              <label for="MakerId">所屬酒廠 *</label>
+              <select class="form-select" asp-for="MakerId" required>
+                <option value="">請選擇酒廠</option>
+                @foreach(Maker m in ViewBag.Makers){<option value="@m.Id">@m.Name@(m.Listed?"":"（已下架）")</option>}
+              </select>
+            </div>
+            <div class="col-sm-6"><label for="Kind">類別 *</label>
+              <input class="form-control" asp-for="Kind" list="kinds" maxlength="24" required/>
+              <datalist id="kinds">@foreach(string kind in ViewBag.Kinds){<option value="@kind"></option>}</datalist>
+            </div>
+            <div class="col-sm-6"><label for="Abv">酒精濃度（%）*</label><input asp-for="Abv" class="form-control" type="number" min="0" max="100" step="any" required/></div>
+            <div class="col-sm-6"><label for="Volume">容量（mL）*</label><input asp-for="Volume" class="form-control" type="number" min="1" max="100000" required/></div>
+          </div>
+        }
+        <label for="Description">@(noun)介紹 *</label><textarea asp-for="Description" rows="3" class="form-control" maxlength="500" required></textarea>
+        @if(maker){
+          <label for="Heading">故事小標</label><input asp-for="Heading" class="form-control" maxlength="100"/>
+          <label for="History">酒廠故事</label><textarea asp-for="History" rows="6" class="form-control" maxlength="5000"></textarea>
+          <label for="Ingredient">原料</label><input asp-for="Ingredient" class="form-control" maxlength="100"/>
+          <label for="Technique">工藝</label><input asp-for="Technique" class="form-control" maxlength="100"/>
+        }else{
+          <label for="Process">製程特色</label><input class="form-control" asp-for="Process" maxlength="120"/>
+          <label for="Nose">香氣（用頓號分隔）</label><input class="form-control" asp-for="Nose" maxlength="160"/>
+          <label for="Palate">口感</label><input class="form-control" asp-for="Palate" maxlength="160"/>
+          <label for="Finish">尾韻</label><input class="form-control" asp-for="Finish" maxlength="160"/>
+          <label for="Pairing">搭餐建議</label><input class="form-control" asp-for="Pairing" maxlength="160"/>
+        }
+      </section>
+    </div>
+    <div class="col-lg-5 col-xl-4">
+      <section class="card p-4">
+        <h2>圖片與上架設定</h2>
+        <div class="preview-image mt-3 @(maker?"landscape":"portrait")">
+          <canvas id="selectedImage" aria-label="上傳預覽" hidden></canvas>
+          @if(ViewBag.ImageId!=null){<img id="savedImage" alt="已儲存圖片" src="/desk/media/@ViewBag.ImageId"/>}
+          @if(ViewBag.Label!=null){<span class="stock-bottle label-@ViewBag.Label" id="stock"></span><input asp-for="Photo" type="hidden"/>}
+          else {<span class="thumb photo-@Model.Photo" id="stock"></span>}
+        </div>
+        <label for="Upload">上傳@(noun)圖片</label>
+        <input class="form-control" asp-for="Upload" type="file" accept="image/jpeg,image/png,image/webp"/>
+        <small class="text-secondary mt-2">JPG、PNG、WebP，單張最多 5 MB。建議使用@(maker?"橫向風景照":"直向商品照")。儲存時轉為 JPEG。</small>
+        @if(ViewBag.ImageId!=null){
+          <label class="form-check"><input class="form-check-input" asp-for="ResetImage"/> 移除上傳圖片，恢復內建圖</label>
+        }
+        @if(ViewBag.Label==null){
+          <label for="Photo">內建備用圖</label>
+          <select asp-for="Photo" class="form-select">
+            @for(int i=0;i<stock.Length;i++){<option value="@i">@stock[i]</option>}
+          </select>
+        }
+        <label class="form-check form-switch"><input class="form-check-input" asp-for="Listed"/> 上架@(noun)</label>
+        <small class="text-secondary">@(maker?"下架會暫時隱藏旗下商品，保留各自的上架狀態。":"酒廠也須上架，前台才會顯示商品。")</small>
+        <button type="submit" class="btn btn-brand mt-4">儲存@(noun)</button>
+      </section>
+    </div>
+  </div>
+</form>

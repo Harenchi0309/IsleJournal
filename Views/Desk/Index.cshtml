@@ -1,0 +1,58 @@
+@model List<Story>
+@{
+    ViewData["Title"]="內容管理";
+    var states = new Dictionary<Stage,string> {
+        [Stage.Published]="已發布",[Stage.Scheduled]="排程中",[Stage.Draft]="草稿",[Stage.Withdrawn]="已下架"
+    };
+}
+<div class="d-flex justify-content-between align-items-center mb-4">
+  <h1>內容管理</h1><a class="btn btn-brand" href="/desk/edit">＋ 新增貼文</a>
+</div>
+<section class="card">
+  <div class="filters d-flex gap-4 px-4 border-bottom overflow-auto">
+    <button type="button" data-filter="" aria-pressed="true">全部 <b>@Model.Count</b></button>
+    @foreach(var state in states) {
+        <button type="button" data-filter="@state.Key" aria-pressed="false">@state.Value <b>@Model.Count(s=>s.Stage==state.Key)</b></button>
+    }
+  </div>
+  <form id="searchForm" class="d-flex flex-wrap gap-2 p-3 p-md-4" role="search">
+    <input id="query" type="search" placeholder="搜尋文章標題" aria-label="搜尋文章標題" class="form-control"/>
+    <select id="topic" class="form-select w-auto" aria-label="篩選分類">
+      <option value="">全部分類</option>
+      @foreach(Topic t in ViewBag.Topics){<option value="@t.Id">@t.Name</option>}
+    </select>
+    <button type="reset" class="btn btn-outline-brand">重設</button>
+  </form>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead><tr><th>封面與文章標題</th><th>分類</th><th>發布狀態</th><th>發布時間（台北）</th><th>操作</th></tr></thead>
+      <tbody>
+      @foreach(var s in Model){
+        var stamp=s.Stage==Stage.Scheduled?s.DueUtc:s.PublishedUtc;
+        <tr data-topic="@s.TopicId" data-stage="@s.Stage">
+          <td><div class="d-flex align-items-center gap-3"><span class="thumb photo-@s.Photo"></span><a class="story-title" href="/desk/edit/@s.Id">@s.Title</a></div></td>
+          <td>@s.Topic.Name @if(!s.Topic.Active){<small>（停用）</small>}</td>
+          <td><span class="badge rounded-pill @s.Stage">@states[s.Stage]</span></td>
+          <td>@(stamp?.AddHours(8).ToString("yyyy/MM/dd HH:mm") ?? "—")</td>
+          <td>
+            <div class="d-flex gap-3">
+              <a href="/desk/edit/@s.Id">編輯</a>
+              @if(s.Stage==Stage.Published){
+                @if(s.Topic.Active){<a href="/stories/@s.Id">閱讀</a>}
+                <form method="post" action="/desk/withdraw" asp-antiforgery="true" data-withdraw>
+                  <input type="hidden" name="id" value="@s.Id"/><input type="hidden" name="revision" value="@s.Revision"/>
+                  <button class="btn btn-link p-0 text-danger">下架</button>
+                </form>
+              }
+            </div>
+          </td>
+        </tr>
+      }
+      </tbody>
+    </table>
+  </div>
+  <div class="card-footer bg-white py-3 d-flex justify-content-between align-items-center">
+    <span id="resultCount" role="status"></span><div id="pages" class="btn-group"></div>
+  </div>
+</section>
+<p class="mt-3 text-secondary small">排程服務每五秒檢查一次。重新整理可查看最新發布狀態。</p>

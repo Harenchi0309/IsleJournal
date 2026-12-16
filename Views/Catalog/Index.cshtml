@@ -1,0 +1,61 @@
+@model List<CatalogRow>
+@{
+    bool maker=ViewBag.IsMaker;
+    var noun=maker?"酒廠":"商品";
+    var path=maker?"/makers":"/bottles";
+    var root="/desk"+path;
+    ViewData["Title"]=noun+"管理";
+}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h1>@(noun)管理</h1><a class="btn btn-brand" href="@root/edit">＋ 新增@(noun)</a>
+</div>
+<p class="small text-secondary">@(maker?"酒廠下架會隱藏旗下商品。酒廠重新上架後，只會顯示原本已上架的商品。":"商品與所屬酒廠皆已上架時，前台才會顯示商品。下架會保留文章內的關聯設定。")</p>
+<section class="card">
+  <div class="filters d-flex gap-4 px-4 border-bottom overflow-auto">
+    <button type="button" data-filter="" aria-pressed="true">全部 <b>@Model.Count</b></button>
+    <button type="button" data-filter="on" aria-pressed="false">已上架 <b>@Model.Count(x=>x.Listed)</b></button>
+    <button type="button" data-filter="off" aria-pressed="false">已下架 <b>@Model.Count(x=>!x.Listed)</b></button>
+  </div>
+  <form id="searchForm" class="d-flex flex-wrap gap-2 p-3 p-md-4" role="search">
+    <input id="query" type="search" placeholder="搜尋@(noun)名稱" aria-label="搜尋@(noun)名稱" class="form-control"/>
+    <select id="topic" class="form-select w-auto" aria-label="篩選">
+      <option value="">@(maker?"全部產區":"全部類別")</option>
+      @foreach(var group in Model.Select(x=>maker?x.Detail:x.Category).Distinct().OrderBy(x=>x)){
+        <option value="@group">@group</option>
+      }
+    </select>
+    <button type="reset" class="btn btn-outline-brand">重設</button>
+  </form>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead><tr><th>@(noun)名稱</th><th>@(maker?"產區":"酒廠")</th><th>狀態</th><th>@(maker?"旗下商品":"類別")</th><th>操作</th></tr></thead>
+      <tbody>
+      @foreach(var row in Model){
+        <tr data-topic="@(maker?row.Detail:row.Category)" data-stage="@(row.Listed?"on":"off")">
+          <td><div class="d-flex align-items-center gap-3">
+            @if(row.ImageId!=null){<img class="catalog-img @(maker?"":"portrait")" alt="" src="/desk/media/@row.ImageId"/>}
+            else if(row.Label!=null){<span class="stock-bottle label-@row.Label"></span>}
+            else {<span class="thumb photo-@row.Photo"></span>}
+            <a class="story-title" href="@root/edit/@row.Id">@row.Name</a>
+          </div></td>
+          <td class="catalog-text">@row.Detail</td>
+          <td><span class="badge rounded-pill @(row.Listed?"Published":"Withdrawn")">@(row.Listed?"已上架":"已下架")</span>
+          @if(!row.ParentListed && row.Listed){<small class="d-block text-secondary">酒廠已下架，前台隱藏</small>}</td>
+          <td>@row.Category</td>
+          <td><div class="d-flex gap-3"><a href="@root/edit/@row.Id">編輯</a>
+            @if(row.Listed && row.ParentListed){<a href="@path/@row.Id">前台</a>}
+            <form method="post" action="@root/listing" asp-antiforgery="true" data-listing="@(row.Listed ? noun : "")">
+              <input type="hidden" name="id" value="@row.Id"/><input type="hidden" name="revision" value="@row.Revision"/>
+              <input type="hidden" name="listed" value="@((!row.Listed).ToString())"/>
+              <button class="btn btn-link p-0 @(row.Listed?"text-danger":"text-success")">@(row.Listed?"下架":"上架")</button>
+            </form>
+          </div></td>
+        </tr>
+      }
+      </tbody>
+    </table>
+  </div>
+  <div class="card-footer bg-white py-3 d-flex justify-content-between align-items-center">
+    <span id="resultCount" data-unit="@(maker?"間":"款")" role="status"></span><div id="pages" class="btn-group"></div>
+  </div>
+</section>
