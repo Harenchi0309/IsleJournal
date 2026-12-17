@@ -6,6 +6,7 @@ import Photo from './Photo.vue'
 import Catalog from './Catalog.vue'
 import BottleCard from './BottleCard.vue'
 import StoryList from './StoryList.vue'
+import StoryDetail from './StoryDetail.vue'
 import './isle.css'
 
 defineEmits(['reset-age'])
@@ -14,7 +15,7 @@ const id = param ? Number(param) : null
 const labels={stories:'品牌專欄',bottles:'酒款圖鑑',makers:'酒廠巡禮'}
 const makers=ref([]), bottles=ref([]), stories=ref([]), topics=ref([])
 const ready=ref(false), failure=ref(''), story=ref(null)
-const maker=computed(()=>makers.value.find(m=>m.id===(section==='stories'?story.value?.bottle?.makerId:id)))
+const maker = computed(() => makers.value.find(m => m.id === id))
 const bottleKind = computed(() => bottles.value.find(b => b.id === id)?.kind)
 const categoryLink = computed(() => '/bottles?' + new URLSearchParams({ kind: bottleKind.value }))
 const products=computed(()=>bottles.value.filter(b=>b.makerId===id))
@@ -71,18 +72,7 @@ onMounted(async()=>{
             <p v-if="!makers.length" class="intro">目前沒有公開的酒廠。</p><div class="articles"><a v-for="m in makers" :key="m.id" :href="'/makers/'+m.id"><article><Photo :index="m.photo" :image-id="m.imageId"/><small>{{m.region}}</small><h3>{{m.name}}</h3><p>{{m.description}}</p></article></a></div>
           </template>
         </template>
-        <template v-if="story">
-          <div class="reading"><small>ISLAND JOURNAL　/　{{story.topic}}　·　{{new Date(story.publishedUtc).toLocaleDateString('zh-TW',{timeZone:'Asia/Taipei'})}}</small>
-            <h1>{{story.title}}</h1><Photo :index="story.photo"/>
-          </div>
-          <div class="prose"><p class="lead">{{story.summary}}</p>
-            <template v-for="(line,i) in story.body.split(/\r?\n/).filter(Boolean)" :key="i">
-              <h3 v-if="line.startsWith('## ')">{{line.slice(3)}}</h3><p v-else>{{line}}</p>
-            </template>
-            <a v-if="maker" class="go" :href="'/makers/'+maker.id"><Photo :index="maker.photo" :image-id="maker.imageId"/><strong>{{maker.name}}</strong><em>酒廠故事 ↗</em></a>
-          </div>
-          <section v-if="story.bottle" class="block"><h2>文中酒款</h2><div class="cards"><BottleCard :bottle="story.bottle" :makers="makers"/></div></section>
-        </template>
+        <StoryDetail v-if="story" :story="story" :makers="makers" />
       </main>
     </div>
     <StoryList

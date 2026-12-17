@@ -35,6 +35,35 @@ async function checkStoryList(page, path) {
   await verify(topic, filtered)
 }
 
+async function checkStoryDetail(page) {
+  const path = '/stories/3'
+  const story = await (await page.request.get('/api' + path)).json()
+  assert.notEqual(story.id, story.bottle.makerId, 'Exercise distinct story and maker IDs')
+  await page.goto(path)
+  assert.equal(await page.locator('.reading h1').textContent(), story.title)
+  assert.equal(await page.locator('.prose .lead').textContent(), story.summary)
+  assert.equal(await page.locator('#journal').count(), 0)
+  assert.equal(await page.locator('.prose .go').getAttribute('href'), '/makers/' + story.bottle.makerId)
+  assert.equal(await page.locator('.cards .card').getAttribute('href'), '/bottles/' + story.bottle.id)
+  assert.equal(await page.locator('.cards .card h3').textContent(), story.bottle.name)
+
+  // A story stays readable when its linked bottle is no longer public.
+  await page.route('**/api' + path, route => route.fulfill({ json: {
+    ...story,
+    bottle: null,
+    publishedUtc: '2026-01-01T16:30:00Z',
+    body: '## 小標題\r\n\r\n第一段\n<b>純文字</b>'
+  }}), { times: 1 })
+  await page.reload()
+  assert.match(await page.locator('.reading small').textContent(), /2026\/1\/2/)
+  assert.equal(await page.locator('.prose h3').textContent(), '小標題')
+  assert.deepEqual(await page.locator('.prose p:not(.lead)').allTextContents(), ['第一段', '<b>純文字</b>'])
+  assert.equal(await page.locator('.prose .go, main .block').count(), 0)
+  await page.locator('.crumb a').last().click()
+  assert.equal(await page.locator('#journal .chosen').textContent(), story.topic)
+  assert.equal(page.url(), origin + '/stories?topic=' + story.topicId)
+}
+
 const run = async () => {
   const browser = await chromium.launch({ channel: 'chrome' })
   try {
@@ -116,6 +145,8 @@ const run = async () => {
     await page.goto('/')
     await checkStoryList(page, '/')
     console.log('PASS: story filtering, reload, reset and shared URLs on journal and home')
+    await checkStoryDetail(page)
+    console.log('PASS: story detail, Taipei date, text formatting, linked and hidden bottles, topic breadcrumb')
     await page.goto('/')
     await page.locator('.hero').waitFor()
     await view('home')
