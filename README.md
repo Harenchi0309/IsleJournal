@@ -10,6 +10,22 @@ Vue 3 · Vite · ASP.NET Core 10 MVC · Bootstrap 5 · EF Core · SQLite
 
 ## 三分鐘看作品
 
+首次進入前台會先看到年齡確認。選「未滿 18 歲」會進入黑熊果園，按下播放可以聽到以 Web Audio 合成的短曲〈橘子晴天〉。返回確認頁後，成年訪客可繼續前往原本的網址。頁尾的「重新確認年齡」可以清除確認記錄，重新體驗兩條流程。
+
+| 山嵐與流光描邊 | 黑熊果園彩蛋 |
+| --- | --- |
+| [![桌機年齡確認](docs/screenshots/age-gate.jpg)](docs/screenshots/age-gate.jpg) | [![桌機果園畫面](docs/screenshots/orchard.jpg)](docs/screenshots/orchard.jpg) |
+
+<details>
+<summary>手機版實測畫面</summary>
+
+| 年齡確認 | 黑熊果園 | 首頁導覽 |
+| --- | --- | --- |
+| ![手機年齡確認](docs/screenshots/age-mobile.jpg) | ![手機果園](docs/screenshots/orchard-mobile.jpg) | ![手機導覽](docs/screenshots/menu-mobile.jpg) |
+
+</details>
+
+
 1. **從酒廠開始。** 在首頁點兩側小卡切換背景與文案，點中央卡進入酒廠。按下 SCROLL，觀察原料圖示依序進場。選「橡木時光」可看到兩款威士忌，選「一期一會」可看到當日推薦。
 2. **從酒款讀故事。** 打開「霧嶺 12 年單一麥芽」，查看產區、酒精濃度、容量、製程、風味及搭餐。點酒廠故事，從產地介紹回到相關專欄。收藏資訊保存在當前瀏覽器。
 3. **從後台驗證前台。** 在「內容管理」新增文章、指定分類與酒款，排程至台北時間下一分鐘。到期後重新整理專欄查看文章。將該酒廠下架，重新整理後文章仍可閱讀，關聯酒款和圖片入口會一起隱藏。重新上架酒廠後，原本已上架的商品才會回來。
@@ -30,6 +46,7 @@ Vue 3 · Vite · ASP.NET Core 10 MVC · Bootstrap 5 · EF Core · SQLite
 
 | 設計問題 | 實作選擇 | 程式入口 |
 | --- | --- | --- |
+| 進站前如何避免提前載入內容 | 確認後才掛載內容元件，保留原本路徑、查詢與錨點。預設只在分頁保留，勾選後記住 30 天 | [Entry.vue](Client/src/Entry.vue) · [ageChoice.js](Client/src/composables/ageChoice.js) |
 | 如何讓探索與篩選連貫 | Vue 計算推薦清單，圖鑑用網址保留條件，支援減少動態效果偏好 | [Home.vue](Client/src/Home.vue) · [Catalog.vue](Client/src/Catalog.vue) |
 | 如何防止排程發布後舊表單覆蓋新內容 | 排程以狀態和時間為更新條件，發布時遞增修訂編號，儲存時檢查版本 | [Journal.cs](Data/Journal.cs) · [DeskController.cs](Controllers/DeskController.cs) |
 | 下架如何影響文章和圖片 | 查詢時套用酒廠及商品的上架條件，保留原始關聯 | [Program.cs](Program.cs) · [CatalogController.cs](Controllers/CatalogController.cs) |
@@ -69,6 +86,15 @@ python3 tests/local_flow.py
 ```
 
 整合測試涵蓋舊版模擬資料升級、重啟、示範登入開關、表單防偽、分類排序、排程、舊版編輯衝突、上下架連動、圖片替換及無效檔案。詳細流程見[架構文件](docs/architecture.md)。
+
+[瀏覽器測試](tests/entry_flow.cjs) 需要本機 Google Chrome 和使用初始示範資料的網站。啟動網站後，在另一個終端機從專案根目錄安裝測試用的 Playwright 1.62.1 並執行測試。
+
+```sh
+pnpm --dir tests install --frozen-lockfile --ignore-scripts
+node tests/entry_flow.cjs
+```
+
+可用 `ISLE_PORT` 指定本機連接埠。測試使用獨立瀏覽器環境，長標題及特殊分類透過測試用回應模擬，不寫入資料庫。設定 `ISLE_SHOTS=1` 可在 `bin/local-audit/` 產生截圖。
 
 在 Git 工作目錄內安裝好 [Gitleaks 8.30.1](https://github.com/gitleaks/gitleaks/releases/tag/v8.30.1) 並放入 PATH 後，可另執行 `python3 tests/scan_candidates.py`。它檢查排除規則，把已追蹤與未被忽略的未追蹤檔案複製到暫存目錄，在本機掃描目前內容。歷史提交、暫存區獨有版本與圖片中的文字需另外檢查。
 

@@ -6,7 +6,9 @@
 
 ## Vue 實際呼叫
 
-下表以 [App.vue](../Client/src/App.vue) 的初次載入流程為準。所有頁面都讀取 `/api/makers` 及 `/api/bottles`。如有上傳圖片，[Photo.vue](../Client/src/Photo.vue) 與 [BottleImage.vue](../Client/src/BottleImage.vue) 會使用圖片網址。
+下表以 [App.vue](../Client/src/App.vue) 的初次載入流程為準。[Entry.vue](../Client/src/Entry.vue) 先判斷年齡確認狀態。確認頁及果園頁不呼叫下列 API。確認結果僅用於前台分流，不收集生日，也無法驗證身分或限制直接存取公開 API。後台的登入與角色檢查獨立運作。
+
+確認後所有內容頁面都讀取 `/api/makers` 及 `/api/bottles`。如有上傳圖片，[Photo.vue](../Client/src/Photo.vue) 與 [BottleImage.vue](../Client/src/BottleImage.vue) 會使用圖片網址。
 
 | 前台頁面 | 另外讀取 | 前端處理 |
 | --- | --- | --- |
@@ -14,9 +16,9 @@
 | `/stories` | `/api/stories`、`/api/topics` | 依網址的 topic 在已載入的清單篩選 |
 | `/stories/{id}` | `/api/stories/{id}` | 讀取全文與可見商品，再比對酒廠 |
 | `/makers`、`/makers/{id}` | `/api/stories` | 以酒廠 ID 取得所屬商品，再找相關文章 |
-| `/bottles`、`/bottles/{id}` | 無其他 JSON 請求 | 以列表找單筆，依 kind、q、sort、page 篩選與分頁 |
+| `/bottles`、`/bottles/{id}` | 無其他 JSON 請求 | 以列表找單筆，依 kind、view、q、sort、page 篩選與分頁 |
 
-後端另提供酒廠和商品單筆查詢，Vue 現行頁面直接使用列表。圖鑑排序支援 `asc`、`desc`，依酒精濃度排列。收藏只存於瀏覽器的 `isle.favorites`。若將來資料量增加，可考慮改用伺服器端分頁和單筆端點。
+後端另提供酒廠和商品單筆查詢，Vue 現行頁面直接使用列表。圖鑑排序支援 `asc`、`desc`，依酒精濃度排列。網址使用 `view=saved` 表示收藏，`kind` 保留給自訂分類。收藏只存於瀏覽器的 `isle.favorites`。若將來資料量增加，可考慮改用伺服器端分頁和單筆端點。
 
 ## 讀取端點
 

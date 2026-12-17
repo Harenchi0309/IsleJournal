@@ -12,6 +12,8 @@
 | 蜂巢選單 | 七格元件、資料與互動邏輯、篩選導向 | [Home.vue](../Client/src/Home.vue) 提供五種酒類、專欄與每日推薦。[Catalog.vue](../Client/src/Catalog.vue) 接續篩選、收藏與酒款詳情。 |
 | 內容管理 | 貼文列表、分類操作介面與導覽連結 | [DeskController.cs](../Controllers/DeskController.cs) 與 [Razor 頁面](../Views/Desk) 處理編輯、排序、預覽、排程與下架。 |
 
+**進站流程的協作與重構**　原專題的年齡確認屬於團隊協作經驗，原始頁面與影片跳轉的提交由其他成員完成。本作品重新設計 [確認卡片](../Client/src/components/AgeGate.vue)、[黑熊果園](../Client/src/components/UnderAge.vue) 及 [進站流程](../Client/src/Entry.vue)，以站內互動取代外部影片。
+
 **本次新增與延伸**　商品、酒廠、圖片上傳與上下架連動由 [CatalogController.cs](../Controllers/CatalogController.cs) 及 [管理頁面](../Views/Catalog) 組成。另建 SQLite 資料模型與升級流程、排程服務、圖片轉檔及跨前後台的 [HTTP 整合測試](../tests/local_flow.py)。這些功能是本次作品的展示範圍，未據此推定原團隊功能的作者。
 
 **團隊合作界線**　原專題的整體首頁、共用後台版型及團隊整合成果涉及多人協作。會員、活動及點數等模組未納入本作品。這裡使用重新編排的 Bootstrap 介面與虛構資料，沒有附上私人專案連結、原始提交紀錄或原專題畫面。
@@ -19,7 +21,8 @@
 ## 素材
 
 - [journal.jpg](../wwwroot/images/journal.jpg)、[scenery.png](../wwwroot/images/scenery.png) 及 [bottles.png](../wwwroot/images/bottles.png) 為 ImageGen 生成的示範圖，搭配虛構品牌、酒廠及酒款。首頁的原料圖示使用行內 SVG。
-- [桌機版截圖](screenshots) 取自嶼釀本機展示網站。截圖中的文章、圖片與後台清單為示範內容。
+- [山嵐背景](../Client/src/assets/island-dawn.jpg)與[黑熊果園插畫](../Client/src/assets/orchard.jpg)為本作品使用 ImageGen 生成的素材。〈橘子晴天〉由元件內的音符序列與 Web Audio 即時產生，不載入外部影音。
+- [桌機及手機版截圖](screenshots) 取自嶼釀本機展示網站。截圖中的文章、圖片與後台清單為示範內容。
 - [Sample.cs](../Data/Sample.cs) 與 [Edition.cs](../Data/Edition.cs) 負責建立資料。個人上傳圖片與本機編輯紀錄留在 Git 排除的資料庫。
 
 ## 主要第三方套件

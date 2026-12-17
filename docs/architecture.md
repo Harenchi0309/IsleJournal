@@ -8,7 +8,9 @@ ASP.NET Core 提供 Vue 建置產物、公開讀取端點和 Razor 編輯頁面�
 
 ```mermaid
 flowchart LR
-    Visitor["讀者"] --> Vue["Vue 3 前台"]
+    Visitor["讀者"] --> Gate["年齡確認"]
+    Gate -->|已滿 18 歲| Vue["Vue 3 前台"]
+    Gate -->|未滿 18 歲| Orchard["黑熊果園與站內音樂"]
     Editor["示範編輯"] --> MVC["Razor 與 Bootstrap"]
     subgraph Host["ASP.NET Core 10"]
         Assets["靜態資源"] --> Vue
@@ -107,4 +109,4 @@ erDiagram
 
 [整合測試](../tests/local_flow.py)在暫存目錄啟動 Release 版服務，用 HTTP 操作真實表單和 API。從新建的示範資料製造 V1、V2 測試資料庫，升級後比對既有欄位、外鍵和資料筆數。另驗證重新啟動、舊 Cookie、分類排序、草稿與到期排程、舊版表單、圖片更新和上下架連動。
 
-自動測試覆蓋伺服器與資料流程。首頁轉場、觸控手勢、不同螢幕尺寸與鍵盤操作仍需在瀏覽器驗收。可從首頁依序測試小卡左右切換、SCROLL、七格蜂巢、圖鑑篩選與詳情返回。
+[瀏覽器測試](../tests/entry_flow.cjs)涵蓋進站分流、確認前的請求、停用儲存、深層連結、減少動態效果、手機導覽、長標題及分類篩選。觸控手勢及音色仍需實機驗收。可從首頁依序測試小卡左右切換、SCROLL、七格蜂巢、圖鑑篩選與詳情返回。
