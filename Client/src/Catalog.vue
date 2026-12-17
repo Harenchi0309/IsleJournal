@@ -20,14 +20,27 @@ function toggle(){
   try { localStorage.setItem('isle.favorites',JSON.stringify(saved.value)) } catch {}
 }
 const params=new URLSearchParams(location.search)
-const kinds=['全部',...new Set(props.bottles.map(b=>b.kind)),'收藏']
-const kind=ref(kinds.includes(params.get('kind'))?params.get('kind'):'全部')
+const all = Symbol('all')
+const favorites = Symbol('favorites')
+const categories = [...new Set(props.bottles.map(b => b.kind))]
+const filters = [
+  { value: all, label: '全部' },
+  ...categories.map(value => ({ value, label: ['全部', '收藏'].includes(value) ? '類別・' + value : value })),
+  { value: favorites, label: '收藏' }
+]
+const requested = params.get('kind')
+function initialCategory() {
+  if (params.get('view') === 'saved') return favorites
+  if (categories.includes(requested)) return requested
+  return requested === '收藏' ? favorites : all
+}
+const kind = ref(initialCategory())
 const search=ref(params.get('q')||'')
 const sort=ref(params.get('sort')||'')
 const page=ref(1)
 const matches=computed(()=>props.bottles.filter(b=>{
   const m=props.makers.find(x=>x.id===b.makerId)
-  return (kind.value==='全部'||kind.value===b.kind||(kind.value==='收藏'&&saved.value.includes(b.id))) &&
+  return (kind.value===all || kind.value===b.kind || (kind.value===favorites && saved.value.includes(b.id))) &&
     [b.name,b.kind,b.english,b.notes,b.nose,b.palate,b.finish,b.process,m?.name,m?.region].join(' ').toLowerCase().includes(search.value.trim().toLowerCase())
 }).sort((a,b)=>sort.value==='asc'?a.abv-b.abv:sort.value==='desc'?b.abv-a.abv:0))
 const count=computed(()=>Math.ceil(matches.value.length/6))
@@ -35,7 +48,8 @@ page.value=Math.max(1,Math.min(count.value,parseInt(params.get('page'))||1))
 watch([kind,search,sort],()=>page.value=1)
 watch([kind,search,sort,page],()=>{
   const query=new URLSearchParams()
-  if(kind.value!=='全部') query.set('kind',kind.value)
+  if(kind.value===favorites) query.set('view','saved')
+  else if(kind.value!==all) query.set('kind',kind.value)
   if(search.value) query.set('q',search.value)
   if(sort.value) query.set('sort',sort.value)
   if(page.value>1) query.set('page',page.value)
@@ -50,8 +64,8 @@ function turn(i){page.value=i;window.scrollTo(0,0)}
       <input type="search" placeholder="搜尋酒名、酒廠、風味" v-model="search" aria-label="搜尋酒款">
       <select v-model="sort" aria-label="排序"><option value="">推薦順序</option><option value="asc">酒精濃度由低至高</option><option value="desc">酒精濃度由高至低</option></select>
     </div>
-    <div class="chips"><button v-for="k in kinds" :key="k" :class="{chosen:kind===k}" :aria-pressed="kind===k" @click="kind=k">{{k}}</button></div>
-    <p class="intro">{{ matches.length }} 款　<button @click="kind='全部';search='';sort='';page=1">清除篩選</button></p>
+    <div class="chips"><button v-for="filter in filters" :key="filter.value" :class="{chosen:kind===filter.value}" :aria-pressed="kind===filter.value" @click="kind=filter.value">{{filter.label}}</button></div>
+    <p class="intro">{{ matches.length }} 款　<button @click="kind=all;search='';sort='';page=1">清除篩選</button></p>
     <p v-if="!matches.length">目前沒有符合條件的酒款。</p>
     <div class="cards"><BottleCard v-for="b in matches.slice((page-1)*6,page*6)" :key="b.id" :bottle="b" :makers="makers"/></div>
     <div class="pages" v-if="count>1"><button v-for="n in count" :key="n" :class="{chosen:n===page}" @click="turn(n)">{{n}}</button></div>

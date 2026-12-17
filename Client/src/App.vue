@@ -15,6 +15,8 @@ const ready=ref(false), failure=ref(''), story=ref(null)
 const maker=computed(()=>makers.value.find(m=>m.id===(section==='stories'?story.value?.bottle?.makerId:id)))
 const topic=ref(Number(new URLSearchParams(location.search).get('topic'))||0)
 const articles=computed(()=>stories.value.filter(s=>!topic.value||s.topicId===topic.value))
+const bottleKind = computed(() => bottles.value.find(b => b.id === id)?.kind)
+const categoryLink = computed(() => '/bottles?' + new URLSearchParams({ kind: bottleKind.value }))
 const products=computed(()=>bottles.value.filter(b=>b.makerId===id))
 const related=computed(()=>stories.value.filter(s=>products.value.some(b=>b.id===s.bottleId)))
 function selectTopic(value) {
@@ -54,7 +56,7 @@ onMounted(async()=>{
       <main class="wrap fade">
         <div class="crumb"><a href="/">首頁</a><i>／</i>
           <a :href="'/'+section">{{ labels[section] }}</a>
-          <template v-if="section==='bottles' && id"><i>／</i><a :href="'/bottles?kind='+bottles.find(b=>b.id===id).kind">{{bottles.find(b=>b.id===id).kind}}</a></template>
+          <template v-if="section==='bottles' && id"><i>／</i><a :href="categoryLink">{{ bottleKind }}</a></template>
           <template v-if="story"><i>／</i><a :href="'/stories?topic='+story.topicId">{{story.topic}}</a></template>
         </div>
         <Catalog v-if="section==='bottles'" :id="id" :makers="makers" :bottles="bottles"/>
