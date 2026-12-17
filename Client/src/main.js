@@ -1,4 +1,4 @@
 import { createApp } from 'vue'
-import App from './App.vue'
+import Entry from './Entry.vue'
 
-createApp(App).mount('#app')
+createApp(Entry).mount('#app')
