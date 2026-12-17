@@ -5,6 +5,7 @@ import Home from './Home.vue'
 import Photo from './Photo.vue'
 import Catalog from './Catalog.vue'
 import BottleCard from './BottleCard.vue'
+import StoryList from './StoryList.vue'
 import './isle.css'
 
 defineEmits(['reset-age'])
@@ -14,16 +15,10 @@ const labels={stories:'品牌專欄',bottles:'酒款圖鑑',makers:'酒廠巡禮
 const makers=ref([]), bottles=ref([]), stories=ref([]), topics=ref([])
 const ready=ref(false), failure=ref(''), story=ref(null)
 const maker=computed(()=>makers.value.find(m=>m.id===(section==='stories'?story.value?.bottle?.makerId:id)))
-const topic=ref(Number(new URLSearchParams(location.search).get('topic'))||0)
-const articles=computed(()=>stories.value.filter(s=>!topic.value||s.topicId===topic.value))
 const bottleKind = computed(() => bottles.value.find(b => b.id === id)?.kind)
 const categoryLink = computed(() => '/bottles?' + new URLSearchParams({ kind: bottleKind.value }))
 const products=computed(()=>bottles.value.filter(b=>b.makerId===id))
 const related=computed(()=>stories.value.filter(s=>products.value.some(b=>b.id===s.bottleId)))
-function selectTopic(value) {
-  topic.value=value
-  history.replaceState(null,'',location.pathname+(value?'?topic='+value:''))
-}
 async function read(path) {
   const response=await fetch('/api/'+path)
   if (!response.ok) throw new Error(response.status===404?'此內容尚未公開或已下架。':'資料載入失敗，請稍後再試。')
@@ -90,15 +85,11 @@ onMounted(async()=>{
         </template>
       </main>
     </div>
-    <section v-if="!section||section==='stories'&&!id" id="journal">
-      <div class="center"><small>ISLAND JOURNAL</small><h2>品牌專欄</h2></div>
-      <div class="chips"><button :class="{chosen:!topic}" @click="selectTopic(0)">全部</button>
-        <button v-for="t in topics" :key="t.id" :class="{chosen:t.id===topic}" @click="selectTopic(t.id)">{{t.name}}</button>
-      </div>
-      <div class="articles"><a v-for="s in articles" :key="s.id" :href="'/stories/'+s.id">
-        <article><Photo :index="s.photo"/><small>{{s.topic}}</small><h3>{{s.title}}</h3><p>{{s.summary}}</p></article>
-      </a></div><p v-if="!articles.length" class="center">尚無公開文章。</p>
-    </section>
+    <StoryList
+      v-if="!section || (section === 'stories' && !id)"
+      :stories="stories"
+      :topics="topics"
+    />
     <footer><nav><a href="/">首頁</a><a href="/makers">酒廠巡禮</a><a href="/bottles">酒款圖鑑</a><a href="/stories">品牌專欄</a>
       <button @click="$emit('reset-age')">重新確認年齡</button>
     </nav>嶼釀　 ·　禁止酒駕　未滿十八歲禁止飲酒</footer>

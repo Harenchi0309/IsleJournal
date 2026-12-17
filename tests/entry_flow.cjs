@@ -3,6 +3,38 @@ const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const port = Number(process.env.ISLE_PORT || 5186)
 const origin = 'http://127.0.0.1:' + port
+
+async function checkStoryList(page, path) {
+  const journal = page.locator('#journal')
+  const chosen = journal.locator('.chips .chosen')
+  const links = journal.locator('.articles a')
+  const stories = await (await page.request.get('/api/stories')).json()
+  const { topicId, topic } = stories[0]
+  const filtered = stories.filter(story => story.topicId === topicId)
+  assert(filtered.length < stories.length, 'Seed data must include more than one topic')
+
+  async function verify(label, expected) {
+    assert.equal(await chosen.textContent(), label)
+    assert.deepEqual(
+      await links.evaluateAll(nodes => nodes.map(node => node.pathname)),
+      expected.map(story => '/stories/' + story.id)
+    )
+  }
+
+  await verify('全部', stories)
+  await journal.getByRole('button', { name: topic, exact: true }).click()
+  const shared = origin + path + '?topic=' + topicId
+  assert.equal(page.url(), shared)
+  await verify(topic, filtered)
+  await page.reload()
+  await verify(topic, filtered)
+  await journal.getByRole('button', { name: '全部', exact: true }).click()
+  assert.equal(page.url(), origin + path)
+  await verify('全部', stories)
+  await page.goto(shared)
+  await verify(topic, filtered)
+}
+
 const run = async () => {
   const browser = await chromium.launch({ channel: 'chrome' })
   try {
@@ -79,7 +111,11 @@ const run = async () => {
     await page.locator('header a[href="/stories"]').click()
     await page.locator('#journal').waitFor()
     console.log('PASS: compact screen, reduced motion, keyboard and mobile navigation')
+    await checkStoryList(page, '/stories')
     await page.setViewportSize({width:1366,height:720})
+    await page.goto('/')
+    await checkStoryList(page, '/')
+    console.log('PASS: story filtering, reload, reset and shared URLs on journal and home')
     await page.goto('/')
     await page.locator('.hero').waitFor()
     await view('home')
