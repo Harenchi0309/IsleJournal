@@ -64,6 +64,30 @@ async function checkStoryDetail(page) {
   assert.equal(page.url(), origin + '/stories?topic=' + story.topicId)
 }
 
+async function checkApiErrors(page) {
+  const path = '/stories/3'
+  const cases = [
+    [route => route.fulfill({ status: 404 }), '此內容尚未公開或已下架。'],
+    [route => route.fulfill({ status: 500, body: 'Internal details' }), '資料載入失敗，請稍後再試。'],
+    [route => route.abort('internetdisconnected'), '無法連線，請檢查網路後再試。'],
+    [route => route.fulfill({ status: 200, body: '<html>Invalid JSON</html>' }),
+      '伺服器回傳的資料格式有誤，請稍後再試。']
+  ]
+
+  for (const [respond, expected] of cases) {
+    await page.route('**/api' + path, respond, { times: 1 })
+    await page.goto(path)
+    const status = page.getByRole('status')
+    await status.getByRole('link', { name: '回首頁' }).waitFor()
+    assert.equal(await status.locator('p').textContent(), expected)
+    assert.equal(await page.locator('.reading').count(), 0)
+  }
+
+  await page.reload()
+  await page.locator('.reading h1').waitFor()
+  assert.equal(await page.locator('.loading').count(), 0)
+}
+
 async function checkMakers(page) {
   const [makers, bottles, stories] = await Promise.all(
     ['makers', 'bottles', 'stories'].map(async name => (await page.request.get('/api/' + name)).json())
@@ -185,6 +209,8 @@ const run = async () => {
     console.log('PASS: story filtering, reload, reset and shared URLs on journal and home')
     await checkStoryDetail(page)
     console.log('PASS: story detail, Taipei date, text formatting, linked and hidden bottles, topic breadcrumb')
+    await checkApiErrors(page)
+    console.log('PASS: 404, 500, disconnected request, invalid JSON and recovery on reload')
     await checkMakers(page)
     console.log('PASS: maker list and detail, related stories, bottle cards and empty states')
     await page.goto('/')

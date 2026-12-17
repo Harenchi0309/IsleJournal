@@ -1,5 +1,6 @@
 <script setup>
 import { ref, computed, onMounted, nextTick } from 'vue'
+import { ApiError, getJson } from './api/client.js'
 import BrandHeader from './BrandHeader.vue'
 import Home from './Home.vue'
 import Catalog from './Catalog.vue'
@@ -18,25 +19,31 @@ const ready=ref(false), failure=ref(''), story=ref(null)
 const maker = computed(() => makers.value.find(m => m.id === id))
 const bottleKind = computed(() => bottles.value.find(b => b.id === id)?.kind)
 const categoryLink = computed(() => '/bottles?' + new URLSearchParams({ kind: bottleKind.value }))
-async function read(path) {
-  const response=await fetch('/api/'+path)
-  if (!response.ok) throw new Error(response.status===404?'此內容尚未公開或已下架。':'資料載入失敗，請稍後再試。')
-  return response.json()
-}
-onMounted(async()=>{
+
+onMounted(async () => {
   try {
-    const data=await Promise.all([read('makers'),read('bottles'),
-      !section||section==='makers'||section==='stories'&&!id?read('stories'):[],
-      !section||section==='stories'&&!id?read('topics'):[],
-      section==='stories'&&id?read('stories/'+id):null])
-    ;[makers.value,bottles.value,stories.value,topics.value,story.value]=data
-    const entry=section==='makers'?maker.value:section==='bottles'?bottles.value.find(b=>b.id===id):story.value
-    if(param && !entry)throw new Error('找不到這筆資料。')
-    document.title='嶼釀｜'+(entry?.name||entry?.title||labels[section]||'酒廠探索與品牌專欄')
-    ready.value=true
+    const data = await Promise.all([
+      getJson('makers'),
+      getJson('bottles'),
+      !section || section === 'makers' || (section === 'stories' && !id) ? getJson('stories') : [],
+      !section || (section === 'stories' && !id) ? getJson('topics') : [],
+      section === 'stories' && id ? getJson('stories/' + id) : null
+    ])
+    ;[makers.value, bottles.value, stories.value, topics.value, story.value] = data
+    const entry = section === 'makers' ? maker.value
+      : section === 'bottles' ? bottles.value.find(b => b.id === id)
+      : story.value
+    if (param && !entry) {
+      failure.value = '找不到這筆資料。'
+      return
+    }
+    document.title = '嶼釀｜' + (entry?.name || entry?.title || labels[section] || '酒廠探索與品牌專欄')
+    ready.value = true
     await nextTick()
-    if(location.hash)document.getElementById(location.hash.slice(1))?.scrollIntoView()
-  }catch(err){failure.value=err.message}
+    if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView()
+  } catch (error) {
+    failure.value = error instanceof ApiError ? error.message : '資料載入失敗，請稍後再試。'
+  }
 })
 </script>
 
