@@ -191,9 +191,11 @@ def catalog_flow():
     set_status('makers',8,5,True)
     request('/api/bottles/11',status=404)
     set_status('makers',3,0,False)
+    assert re.search(r'value="5" data-visible="no"[^>]*>[^<]*酒廠已下架',request('/desk/edit/5'))
     assert api('stories/5')['bottle'] is None
     assert next(x for x in api('stories') if x['id']==5)['bottleId'] is None
     set_status('makers',3,1,True)
+    assert 'value="5" data-visible="yes"' in request('/desk/edit/5')
     assert api('stories/5')['bottle']['id']==5
     request('/desk/makers/save',dict(maker,Revision=6,ResetImage=True))
     assert api('makers/8')['imageId'] is None

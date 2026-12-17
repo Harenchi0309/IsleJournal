@@ -68,7 +68,8 @@ if (get('editor')) {
       el.textContent=heading?line.slice(3):line
       find('.copy').append(el)
     }
-    find('strong').textContent=get('BottleId').value?'文中酒款　'+get('BottleId').selectedOptions[0].textContent:''
+    const bottle=get('BottleId').selectedOptions[0]
+    find('strong').textContent=bottle?.dataset.visible==='yes'?'文中酒款　'+bottle.textContent:''
   })
 }
 if (get('topics')) {

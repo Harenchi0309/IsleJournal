@@ -34,7 +34,11 @@
         <label for="BottleId">關聯酒款</label>
         <select class="form-select" asp-for="BottleId">
           <option value="">無</option>
-          @foreach(Bottle b in ViewBag.Bottles){<option value="@b.Id">@b.Name@(b.Listed?"":"（已下架）")</option>}
+          @foreach(Bottle b in ViewBag.Bottles){
+            bool visible = ViewBag.VisibleBottleIds.Contains(b.Id);
+            string hint = visible ? "" : b.Listed ? "（酒廠已下架）" : "（酒款已下架）";
+            <option value="@b.Id" data-visible="@(visible ? "yes" : "no")">@b.Name@hint</option>
+          }
         </select>
         @if(!Model.Published){
           <label for="actionType">發布狀態</label>

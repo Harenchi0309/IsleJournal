@@ -116,6 +116,7 @@ public class DeskController(Journal db, TimeProvider clock, IConfiguration setti
     {
         ViewBag.Topics = await db.Topics.OrderBy(t => t.Position).ToListAsync();
         ViewBag.Bottles = await db.Bottles.OrderBy(b => b.Id).ToListAsync();
+        ViewBag.VisibleBottleIds = await db.PublicBottles.Select(b => b.Id).ToHashSetAsync();
         return View("Edit", form);
     }
 
