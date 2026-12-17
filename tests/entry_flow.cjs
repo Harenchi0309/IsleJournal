@@ -64,6 +64,44 @@ async function checkStoryDetail(page) {
   assert.equal(page.url(), origin + '/stories?topic=' + story.topicId)
 }
 
+async function checkMakers(page) {
+  const [makers, bottles, stories] = await Promise.all(
+    ['makers', 'bottles', 'stories'].map(async name => (await page.request.get('/api/' + name)).json())
+  )
+  const paths = selector => page.locator(selector).evaluateAll(links => links.map(link => link.pathname))
+  await page.goto('/makers')
+  assert.equal(await page.locator('main h1').textContent(), '酒廠巡禮')
+  assert.deepEqual(await paths('main .articles a'), makers.map(maker => '/makers/' + maker.id))
+  assert.deepEqual(await page.locator('main .articles h3').allTextContents(), makers.map(maker => maker.name))
+
+  const maker = makers.find(item => item.id === 1)
+  const products = bottles.filter(bottle => bottle.makerId === maker.id)
+  const related = stories.filter(story => products.some(bottle => bottle.id === story.bottleId))
+  assert(products.length > 1 && related.length > 0 && related.length < stories.length)
+  await page.locator('main .articles a[href="/makers/1"]').click()
+  assert.equal(await page.locator('.cover h1').textContent(), maker.name)
+  assert.equal(await page.title(), '嶼釀｜' + maker.name)
+  assert.equal(await page.locator('.prose .lead').textContent(), maker.description)
+  assert.deepEqual(await paths('.cards .card'), products.map(bottle => '/bottles/' + bottle.id))
+  assert.deepEqual(await paths('.prose a'), related.map(story => '/stories/' + story.id))
+  for (const label of await page.locator('.cards .card p').allTextContents()) {
+    assert(label.includes(maker.name))
+  }
+
+  // Keep other makers' products visible in the API while hiding this maker's bottles.
+  await page.route('**/api/bottles', route => route.fulfill({
+    json: bottles.filter(bottle => bottle.makerId !== maker.id)
+  }), { times: 1 })
+  await page.reload()
+  assert.equal(await page.locator('.cover h1').textContent(), maker.name)
+  assert.equal(await page.locator('main .block, .prose a').count(), 0)
+
+  await page.route('**/api/makers', route => route.fulfill({ json: [] }), { times: 1 })
+  await page.locator('.crumb a[href="/makers"]').click()
+  await page.getByText('目前沒有公開的酒廠。', { exact: true }).waitFor()
+  assert.equal(await page.locator('main .articles a').count(), 0)
+}
+
 const run = async () => {
   const browser = await chromium.launch({ channel: 'chrome' })
   try {
@@ -147,6 +185,8 @@ const run = async () => {
     console.log('PASS: story filtering, reload, reset and shared URLs on journal and home')
     await checkStoryDetail(page)
     console.log('PASS: story detail, Taipei date, text formatting, linked and hidden bottles, topic breadcrumb')
+    await checkMakers(page)
+    console.log('PASS: maker list and detail, related stories, bottle cards and empty states')
     await page.goto('/')
     await page.locator('.hero').waitFor()
     await view('home')

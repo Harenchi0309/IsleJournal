@@ -2,9 +2,9 @@
 import { ref, computed, onMounted, nextTick } from 'vue'
 import BrandHeader from './BrandHeader.vue'
 import Home from './Home.vue'
-import Photo from './Photo.vue'
 import Catalog from './Catalog.vue'
-import BottleCard from './BottleCard.vue'
+import MakerList from './MakerList.vue'
+import MakerDetail from './MakerDetail.vue'
 import StoryList from './StoryList.vue'
 import StoryDetail from './StoryDetail.vue'
 import './isle.css'
@@ -18,8 +18,6 @@ const ready=ref(false), failure=ref(''), story=ref(null)
 const maker = computed(() => makers.value.find(m => m.id === id))
 const bottleKind = computed(() => bottles.value.find(b => b.id === id)?.kind)
 const categoryLink = computed(() => '/bottles?' + new URLSearchParams({ kind: bottleKind.value }))
-const products=computed(()=>bottles.value.filter(b=>b.makerId===id))
-const related=computed(()=>stories.value.filter(s=>products.value.some(b=>b.id===s.bottleId)))
 async function read(path) {
   const response=await fetch('/api/'+path)
   if (!response.ok) throw new Error(response.status===404?'此內容尚未公開或已下架。':'資料載入失敗，請稍後再試。')
@@ -57,20 +55,9 @@ onMounted(async()=>{
           <template v-if="story"><i>／</i><a :href="'/stories?topic='+story.topicId">{{story.topic}}</a></template>
         </div>
         <Catalog v-if="section==='bottles'" :id="id" :makers="makers" :bottles="bottles"/>
-        <template v-if="section==='makers'">
-          <template v-if="maker">
-            <div class="cover"><Photo :index="maker.photo" :image-id="maker.imageId"/><small>{{maker.english}}</small><h1>{{maker.name}}</h1>{{maker.region}}</div>
-            <div class="prose">
-              <p class="lead">{{maker.description}}</p><h3 v-if="maker.heading">{{maker.heading}}</h3><p v-if="maker.history">{{maker.history}}</p>
-              <div v-if="maker.ingredient || maker.technique" class="spec"><span v-if="maker.ingredient"><b>原料</b>{{maker.ingredient}}</span><span v-if="maker.technique"><b>工藝</b>{{maker.technique}}</span></div>
-              <p v-for="s in related" :key="s.id"><a :href="'/stories/'+s.id">專欄　・　{{s.title}} ↗</a></p>
-            </div>
-            <section v-if="products.length" class="block"><h2>代表酒款</h2><div class="cards"><BottleCard v-for="b in products" :key="b.id" :bottle="b" :makers="makers"/></div></section>
-          </template>
-          <template v-else>
-            <small>THE MAKERS</small><h1>酒廠巡禮</h1>
-            <p v-if="!makers.length" class="intro">目前沒有公開的酒廠。</p><div class="articles"><a v-for="m in makers" :key="m.id" :href="'/makers/'+m.id"><article><Photo :index="m.photo" :image-id="m.imageId"/><small>{{m.region}}</small><h3>{{m.name}}</h3><p>{{m.description}}</p></article></a></div>
-          </template>
+        <template v-if="section === 'makers'">
+          <MakerDetail v-if="maker" :maker="maker" :bottles="bottles" :stories="stories" />
+          <MakerList v-else :makers="makers" />
         </template>
         <StoryDetail v-if="story" :story="story" :makers="makers" />
       </main>
