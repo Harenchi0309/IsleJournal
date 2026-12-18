@@ -4,6 +4,7 @@ import { usePageData } from './composables/usePageData.js'
 import BrandHeader from './BrandHeader.vue'
 import Home from './Home.vue'
 import Catalog from './Catalog.vue'
+import BottleDetail from './BottleDetail.vue'
 import MakerList from './MakerList.vue'
 import MakerDetail from './MakerDetail.vue'
 import StoryList from './StoryList.vue'
@@ -42,7 +43,8 @@ onMounted(async () => {
           <template v-if="page.bottle"><i>／</i><a :href="categoryLink">{{ page.bottle.kind }}</a></template>
           <template v-if="page.story"><i>／</i><a :href="'/stories?topic='+page.story.topicId">{{page.story.topic}}</a></template>
         </div>
-        <Catalog v-if="section==='bottles'" :id="id" :makers="page.makers" :bottles="page.bottles"/>
+        <BottleDetail v-if="page.bottle" :wine="page.bottle" :makers="page.makers" :bottles="page.bottles" />
+        <Catalog v-else-if="section === 'bottles'" />
         <template v-if="section === 'makers'">
           <MakerDetail v-if="page.maker" :maker="page.maker" :bottles="page.bottles" :stories="page.stories" />
           <MakerList v-else :makers="page.makers" />

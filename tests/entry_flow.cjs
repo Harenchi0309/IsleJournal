@@ -1,6 +1,7 @@
 // Run against a local demo with the seed data and a temporary browser context.
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
+const { checkCatalog, checkSpecialKinds } = require('./catalog_flow.cjs')
 const port = Number(process.env.ISLE_PORT || 5186)
 const origin = 'http://127.0.0.1:' + port
 
@@ -11,7 +12,7 @@ async function checkPageRequests(page, requests) {
     ['/stories/3', ['stories/3']],
     ['/makers', ['makers']],
     ['/makers/1', ['makers/1', 'bottles', 'stories']],
-    ['/bottles', ['makers', 'bottles']],
+    ['/bottles', ['bottles/kinds', 'bottles/search']],
     ['/bottles/5', ['makers', 'bottles']]
   ]
 
@@ -19,6 +20,10 @@ async function checkPageRequests(page, requests) {
     const start = requests.length
     await page.goto(path)
     await page.locator('footer').waitFor()
+    if (path === '/bottles') {
+      await page.locator('.cards .card').first().waitFor()
+      await page.locator('.chips').getByText('琴酒').waitFor()
+    }
     const actual = requests.slice(start).filter(url => url.startsWith(origin + '/api/'))
     assert.deepEqual(actual.sort(), expected.map(endpoint => origin + '/api/' + endpoint).sort(), path)
   }
@@ -372,6 +377,7 @@ const run = async () => {
     console.log('PASS: story filtering, reload, reset and shared URLs on journal and home')
     await checkPageRequests(page, requests)
     console.log('PASS: exact API requests for home and six list/detail pages')
+    await checkCatalog(page, requests, origin)
     await checkStoryDetail(page, requests)
     console.log('PASS: story detail, Taipei date, text formatting, linked and hidden bottles, topic breadcrumb')
     await checkApiErrors(page)
@@ -404,24 +410,7 @@ const run = async () => {
     }
     await button('下一間').click()
     assert.notEqual(await page.locator('.copy h1').textContent(),'霧嶺山麓海風與橡木熟成工坊')
-    await page.route('**/api/bottles',async route=>{
-      const result=await route.fetch()
-      const bottles=await result.json()
-      bottles.find(b=>b.id===5).kind='Gin & Tonic + #'
-      bottles.find(b=>b.id===1).kind='收藏'
-      bottles.find(b=>b.id===2).kind='全部'
-      await route.fulfill({json:bottles})
-    })
-    await page.goto('/bottles/5')
-    await page.locator('.crumb a').last().click()
-    await page.waitForSelector('.cards .card')
-    assert.equal(await page.locator('.cards .card').count(),1)
-    await button('收藏').click()
-    assert.equal(await page.locator('.cards .card').count(),0)
-    await button('類別・收藏').click()
-    assert.equal(await page.locator('.cards .card').count(),1)
-    await button('類別・全部').click()
-    assert.equal(await page.locator('.cards .card').count(),1)
+    await checkSpecialKinds(page)
     console.log('PASS: long hero, carousel, category escaping and favorites')
     await page.addInitScript(() => {
       for(const name of ['localStorage','sessionStorage'])

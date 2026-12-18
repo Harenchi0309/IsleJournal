@@ -17,7 +17,9 @@
 | `/stories/{id}` | `stories/{id}` | 文章回應已包含酒款與酒廠摘要，沒有可見關聯時只顯示文章 |
 | `/makers` | `makers` | 顯示酒廠列表 |
 | `/makers/{id}` | `makers/{id}`、`bottles`、`stories` | 取單一酒廠，再從公開清單篩選所屬酒款及相關文章 |
-| `/bottles`、`/bottles/{id}` | `makers`、`bottles` | 列表用於搜尋和篩選，詳情也需要清單產生推薦酒款 |
+| `/bottles` | `bottles/search`、`bottles/kinds` | 圖鑑同時載入當頁與分類。搜尋、排序和翻頁只重查當頁 |
+| `/bottles?view=saved` | `bottles/kinds`，有收藏 ID 時另讀 `makers`、`bottles` | 在已讀取的公開資料中篩選收藏，保留未公開酒款的 ID |
+| `/bottles/{id}` | `makers`、`bottles` | 詳情仍需清單產生推薦酒款 |
 
 首頁的必要資料是酒廠、酒款和文章，由 `Promise.all` 一起等待。`/stories` 只需等文章清單。兩頁都同步啟動分類請求，分類延遲或失敗時仍可瀏覽全部文章，按「重新載入分類」只重送 `GET /api/topics`。重試成功後重新套用網址的 `topic`。若文章清單本身載入失敗，兩頁都會顯示整頁錯誤提示。
 
@@ -25,7 +27,9 @@
 
 後端另提供商品單筆查詢，圖鑑詳情目前仍從清單取出該商品。
 
-圖鑑排序支援 `asc`、`desc`，依酒精濃度排列。網址使用 `view=saved` 表示收藏，`kind` 保留給自訂分類。收藏只存於瀏覽器的 `isle.favorites`。
+[圖鑑查詢](../Client/src/composables/useCatalog.js) 從網址讀取 `kind`、`q`、`sort`、`page`，每頁 6 筆。輸入關鍵字後等 300 毫秒再搜尋，清空、換分類和排序都立即回到第一頁。頁碼超過最後一頁時會修正網址並查詢最後一頁。其他參數和錨點會保留。
+
+分類暫時失敗時仍以網址指定的分類搜尋。分類重試成功後才判斷分類是否失效。搜尋失敗時可單獨重試，沒有符合條件的酒款時顯示空結果。網址使用 `view=saved` 表示收藏，`kind` 保留給實際分類。收藏只存於瀏覽器的 `isle.favorites`。
 
 ## 讀取端點
 
@@ -35,8 +39,8 @@
 | `/api/stories?topic=1` | topic 為選填整數。回傳已發布且分類啟用的文章，依 publishedUtc、id 由新到舊排列。欄位有 id、title、summary、photo、publishedUtc、topicId、topic、bottleId。 |
 | `/api/stories/{id}` | 同樣檢查發布與分類狀態。增加 body，以 bottle 和 maker 兩個摘要取代 bottleId。 |
 | `/api/bottles` | 商品和所屬酒廠皆上架才列出。優先排列有上傳圖及有瓶身圖的商品。 |
-| `/api/bottles/search` | 相同公開條件。回傳分頁資訊和酒款卡片，支援關鍵字、分類與酒精濃度排序。Vue 目前仍使用原清單。 |
-| `/api/bottles/kinds` | 至少有一款公開酒款的分類名稱，去重後按名稱升冪回傳字串陣列。Vue 尚未串接。 |
+| `/api/bottles/search` | 相同公開條件。回傳分頁資訊和酒款卡片，支援關鍵字、分類與酒精濃度排序。 |
+| `/api/bottles/kinds` | 至少有一款公開酒款的分類名稱，去重後按名稱升冪回傳字串陣列。 |
 | `/api/bottles/{id}` | 單一可見商品，包含 makerId、kind、notes、abv、volume、process、nose、palate、finish、pairing 等欄位。容量單位為 mL，abv 為百分數。 |
 | `/api/makers` | 上架酒廠陣列，新增酒廠優先。首頁最多使用前五筆。 |
 | `/api/makers/{id}` | 單一上架酒廠，包含 region、description、heading、history、technique、ingredient 等欄位。 |
@@ -90,7 +94,7 @@ curl -fsSG 'http://127.0.0.1:5186/api/bottles/search' \
 }
 ```
 
-SQLite 的內建 `lower()` 只處理 ASCII 大小寫，中文依字面比對。含重音的英文字母仍區分大小寫，與 Vue 原本的 JavaScript 搜尋有差異。
+SQLite 的內建 `lower()` 只處理 ASCII 大小寫，中文依字面比對。含重音的英文字母仍區分大小寫，與收藏頁暫用的 JavaScript 搜尋有差異。
 
 ### 文章詳情的欄位變更
 

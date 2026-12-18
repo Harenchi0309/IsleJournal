@@ -6,10 +6,10 @@ export class ApiError extends Error {
   }
 }
 
-export async function getJson(path) {
+export async function getJson(path, { signal } = {}) {
   let response
   try {
-    response = await fetch('/api/' + path)
+    response = await fetch('/api/' + path, { signal })
   } catch (cause) {
     throw new ApiError('無法連線，請檢查網路後再試。', { cause })
   }

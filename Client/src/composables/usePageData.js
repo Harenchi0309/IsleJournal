@@ -25,9 +25,10 @@ async function fetchPage(section, id) {
   }
 
   if (section === 'bottles') {
+    // 圖鑑由 Catalog 依篩選條件載入當頁，分類可單獨重試。
+    if (id === null) return {}
     // 詳情頁也用公開清單選出推薦酒款。
     const [makers, bottles] = await Promise.all([getJson('makers'), getJson('bottles')])
-    if (id === null) return { makers, bottles }
     const bottle = bottles.find(item => item.id === id)
     return bottle ? { makers, bottles, bottle } : null
   }
