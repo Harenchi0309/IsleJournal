@@ -5,11 +5,10 @@ const port = Number(process.env.ISLE_PORT || 5186)
 const origin = 'http://127.0.0.1:' + port
 
 async function checkPageRequests(page, requests) {
-  const story = await (await page.request.get('/api/stories/3')).json()
   const cases = [
     ['/', ['makers', 'bottles', 'stories', 'topics']],
     ['/stories?topic=2', ['stories', 'topics']],
-    ['/stories/3', ['stories/3', 'makers/' + story.bottle.makerId]],
+    ['/stories/3', ['stories/3']],
     ['/makers', ['makers']],
     ['/makers/1', ['makers/1', 'bottles', 'stories']],
     ['/bottles', ['makers', 'bottles']],
@@ -59,26 +58,23 @@ async function checkStoryList(page, path) {
 async function checkStoryDetail(page, requests) {
   const path = '/stories/3'
   const story = await (await page.request.get('/api' + path)).json()
-  assert.notEqual(story.id, story.bottle.makerId, 'Exercise distinct story and maker IDs')
+  assert.notEqual(story.id, story.maker.id, 'Exercise distinct story and maker IDs')
+  assert.equal(story.maker.id, story.bottle.makerId)
   await page.goto(path)
   assert.equal(await page.locator('.reading h1').textContent(), story.title)
   assert.equal(await page.locator('.prose .lead').textContent(), story.summary)
   assert.equal(await page.locator('#journal').count(), 0)
-  assert.equal(await page.locator('.prose .go').getAttribute('href'), '/makers/' + story.bottle.makerId)
+  assert.equal(await page.locator('.prose .go').getAttribute('href'), '/makers/' + story.maker.id)
+  assert.equal(await page.locator('.prose .go strong').textContent(), story.maker.name)
+  assert((await page.locator('.cards .card p').textContent()).includes(story.maker.name))
   assert.equal(await page.locator('.cards .card').getAttribute('href'), '/bottles/' + story.bottle.id)
   assert.equal(await page.locator('.cards .card h3').textContent(), story.bottle.name)
-
-  // An optional maker lookup can fail without hiding the article or its bottle.
-  await page.route('**/api/makers/' + story.bottle.makerId, route => route.fulfill({ status: 500 }), { times: 1 })
-  await page.reload()
-  assert.equal(await page.locator('.reading h1').textContent(), story.title)
-  assert.equal(await page.locator('.cards .card h3').textContent(), story.bottle.name)
-  assert.equal(await page.locator('.prose .go, .cards .card p').count(), 0)
 
   // A story stays readable when its linked bottle is no longer public.
   await page.route('**/api' + path, route => route.fulfill({ json: {
     ...story,
     bottle: null,
+    maker: null,
     publishedUtc: '2026-01-01T16:30:00Z',
     body: '## 小標題\r\n\r\n第一段\n<b>純文字</b>'
   }}), { times: 1 })

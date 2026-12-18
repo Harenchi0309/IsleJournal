@@ -70,10 +70,23 @@ api.MapGet("/stories", (Journal db, int? topic) => db.Visible
     .Select(s => new { s.Id, s.Title, s.Summary, s.Photo, s.PublishedUtc, s.TopicId,
         BottleId = db.PublicBottles.Where(b => b.Id == s.BottleId).Select(b => (int?)b.Id).FirstOrDefault(), Topic = s.Topic.Name })
     .ToListAsync());
-api.MapGet("/stories/{id:int}", async (Journal db, int id) => {
-    var story = await db.Visible.Where(s => s.Id == id)
-        .Select(s => new { s.Id, s.Title, s.Summary, s.Body, s.Photo, s.PublishedUtc, s.TopicId,
-            Topic = s.Topic.Name, Bottle = db.PublicBottles.FirstOrDefault(b => b.Id == s.BottleId) }).SingleOrDefaultAsync();
+api.MapGet("/stories/{id:int}", async (Journal db, int id, CancellationToken ct) => {
+    // 保留公開文章。酒廠只能透過仍公開的文中酒款取得。
+    var query =
+        from s in db.Visible
+        where s.Id == id
+        join b in db.PublicBottles on s.BottleId equals b.Id into bottles
+        from bottle in bottles.DefaultIfEmpty()
+        join m in db.PublicMakers on bottle.MakerId equals m.Id into makers
+        from maker in makers.DefaultIfEmpty()
+        select new StoryDetailDto(
+            s.Id, s.Title, s.Summary, s.Body, s.Photo, s.PublishedUtc, s.TopicId, s.Topic.Name,
+            bottle == null ? null : new StoryBottleDto(
+                bottle.Id, bottle.Name, bottle.Kind, bottle.Abv, bottle.Photo,
+                bottle.Label, bottle.ImageId, bottle.MakerId),
+            maker == null ? null : new StoryMakerDto(maker.Id, maker.Name, maker.Photo, maker.ImageId));
+
+    var story = await query.SingleOrDefaultAsync(ct);
     return story is null ? Results.NotFound() : Results.Ok(story);
 });
 api.MapGet("/bottles", (Journal db) => db.PublicBottles.OrderByDescending(b => b.ImageId != null).ThenByDescending(b => b.Label != null).ThenBy(b => b.Id).ToListAsync());

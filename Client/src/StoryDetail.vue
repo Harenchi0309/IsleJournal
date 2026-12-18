@@ -4,19 +4,13 @@ import BottleCard from './BottleCard.vue'
 import Photo from './Photo.vue'
 
 const props = defineProps({
-  story: { type: Object, required: true },
-  makers: { type: Array, required: true }
+  story: { type: Object, required: true }
 })
 
 const publishedDate = computed(() =>
   new Date(props.story.publishedUtc).toLocaleDateString('zh-TW', { timeZone: 'Asia/Taipei' })
 )
 const lines = computed(() => props.story.body.split(/\r?\n/).filter(Boolean))
-const maker = computed(() => {
-  const bottle = props.story.bottle
-  if (!bottle) return null
-  return props.makers.find(m => m.id === bottle.makerId)
-})
 </script>
 
 <template>
@@ -31,16 +25,16 @@ const maker = computed(() => {
       <h3 v-if="line.startsWith('## ')">{{ line.slice(3) }}</h3>
       <p v-else>{{ line }}</p>
     </template>
-    <a v-if="maker" class="go" :href="'/makers/' + maker.id">
-      <Photo :index="maker.photo" :image-id="maker.imageId" />
-      <strong>{{ maker.name }}</strong>
+    <a v-if="story.maker" class="go" :href="'/makers/' + story.maker.id">
+      <Photo :index="story.maker.photo" :image-id="story.maker.imageId" />
+      <strong>{{ story.maker.name }}</strong>
       <em>酒廠故事 ↗</em>
     </a>
   </div>
   <section v-if="story.bottle" class="block">
     <h2>文中酒款</h2>
     <div class="cards">
-      <BottleCard :bottle="story.bottle" :makers="makers" />
+      <BottleCard :bottle="story.bottle" :makers="story.maker ? [story.maker] : []" />
     </div>
   </section>
 </template>

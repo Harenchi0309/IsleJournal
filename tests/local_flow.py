@@ -45,15 +45,22 @@ def api(path):
 
 
 @contextmanager
-def server(folder, demo=True, keep_session=False):
+def server(folder, demo=True, keep_session=False, sql_log=None):
     if not keep_session:
         cookies.clear()
     with socket.socket() as sock:
         if not sock.connect_ex(HOST):
             raise RuntimeError('測試連接埠被占用，請重新執行。')
+    env = {**os.environ, 'ISLE_DEMO': '1' if demo else '0', 'ISLE_PORT': str(HOST[1]),
+           'Logging__LogLevel__Default': 'Error'}
+    if sql_log is not None:
+        env.update({
+            'Logging__Console__LogLevel__Microsoft.EntityFrameworkCore.Database.Command': 'Information',
+            'Logging__Console__FormatterName': 'json',
+            'Logging__Console__FormatterOptions__IncludeScopes': 'true'
+        })
     process = subprocess.Popen([str(LOCAL) if LOCAL.exists() else 'dotnet', str(DLL),
-                                '--contentRoot', str(folder)], cwd=folder,
-                               env={**os.environ, 'ISLE_DEMO':'1' if demo else '0','ISLE_PORT':str(HOST[1]),'Logging__LogLevel__Default':'Error'})
+                                '--contentRoot', str(folder)], cwd=folder, env=env, stdout=sql_log)
     try:
         for _ in range(450):
             assert process.poll() is None, 'server stopped'
@@ -69,6 +76,56 @@ def server(folder, demo=True, keep_session=False):
         if process.poll() is None:
             process.terminate()
         process.wait(timeout=10)
+
+
+def story_detail_flow(folder):
+    folder.mkdir()
+    (folder / 'wwwroot').symlink_to(ROOT / 'wwwroot', target_is_directory=True)
+    log = folder / 'commands.jsonl'
+    cases = [(1, 1), (1, 0), (0, 1), (0, 0)]
+    with log.open('w') as output, server(folder, demo=False, sql_log=output):
+        with closing(sqlite3.connect(folder / 'App_Data/journal.db')) as db:
+            bottle_id = db.execute('SELECT BottleId FROM Stories WHERE Id = 3').fetchone()[0]
+            bottle = api(f'bottles/{bottle_id}')
+            maker = api(f'makers/{bottle["makerId"]}')
+            bottle_fields = ('id', 'name', 'kind', 'abv', 'photo', 'label', 'imageId', 'makerId')
+            maker_fields = ('id', 'name', 'photo', 'imageId')
+            for maker_up, bottle_up in cases:
+                with db:
+                    db.execute('UPDATE Makers SET Listed = ? WHERE Id = ?', (maker_up, maker['id']))
+                    db.execute('UPDATE Bottles SET Listed = ? WHERE Id = ?', (bottle_up, bottle_id))
+                story = api('stories/3')
+                assert story['id'] == 3 and story['title'] and story['body']
+                assert set(story) == {'id', 'title', 'summary', 'body', 'photo', 'publishedUtc',
+                                      'topicId', 'topic', 'bottle', 'maker'}
+                if maker_up and bottle_up:
+                    assert story['bottle'] == {key: bottle[key] for key in bottle_fields}
+                    assert story['maker'] == {key: maker[key] for key in maker_fields}
+                else:
+                    assert story['bottle'] is None and story['maker'] is None
+                print(f'PASS: maker={maker_up} bottle={bottle_up} article=200 visible={bool(story["bottle"])}')
+
+            with db:
+                db.execute('UPDATE Stories SET BottleId = NULL WHERE Id = 3')
+            unlinked = api('stories/3')
+            assert unlinked['bottle'] is None and unlinked['maker'] is None
+
+    # Count executed commands by HTTP request, excluding startup and the publication worker.
+    commands = {}
+    for line in log.read_text().splitlines():
+        event = json.loads(line)
+        if event.get('EventId') != 20101:  # EF Core CommandExecuted
+            continue
+        for scope in event.get('Scopes', []):
+            if scope.get('RequestPath') == '/api/stories/3':
+                commands.setdefault(scope['RequestId'], []).append(event['State']['commandText'])
+    assert len(commands) == len(cases) + 1, commands
+    for statements in commands.values():
+        assert len(statements) == 1, statements
+        sql = statements[0]
+        assert 'LEFT JOIN' in sql and '"Makers"' in sql and '"Bottles"' in sql
+        assert not any(field in sql for field in ('"Revision"', '"Process"', '"Nose"', '"History"'))
+    print('PASS: unlinked story and one projected SQL command per article request')
 
 
 def editor_flow():
@@ -249,6 +306,7 @@ def main():
         raise RuntimeError('Tests require Python assertions enabled')
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
+        story_detail_flow(folder / 'story-detail')
         fresh = folder/'fresh'
         fresh.mkdir()
         (fresh/'wwwroot').symlink_to(ROOT/'wwwroot',target_is_directory=True)

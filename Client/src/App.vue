@@ -47,7 +47,7 @@ onMounted(async () => {
           <MakerDetail v-if="page.maker" :maker="page.maker" :bottles="page.bottles" :stories="page.stories" />
           <MakerList v-else :makers="page.makers" />
         </template>
-        <StoryDetail v-if="page.story" :story="page.story" :makers="page.makers" />
+        <StoryDetail v-if="page.story" :story="page.story" />
       </main>
     </div>
     <StoryList

@@ -14,12 +14,12 @@
 | --- | --- | --- |
 | `/`、`/#discover` | `makers`、`bottles`、`stories`、`topics` | 酒廠卡、七格主題、專欄分類 |
 | `/stories` | `stories`、`topics` | 依網址的 topic 在已載入的清單篩選 |
-| `/stories/{id}` | `stories/{id}`，有公開酒款才讀 `makers/{makerId}` | 酒款已包含在文章回應中。若酒廠查詢失敗，仍顯示文章和酒款，隱藏酒廠名稱與連結 |
+| `/stories/{id}` | `stories/{id}` | 文章回應已包含酒款與酒廠摘要，沒有可見關聯時只顯示文章 |
 | `/makers` | `makers` | 顯示酒廠列表 |
 | `/makers/{id}` | `makers/{id}`、`bottles`、`stories` | 取單一酒廠，再從公開清單篩選所屬酒款及相關文章 |
 | `/bottles`、`/bottles/{id}` | `makers`、`bottles` | 列表用於搜尋和篩選，詳情也需要清單產生推薦酒款 |
 
-互不相依的請求用 `Promise.all` 並行載入，其中一項失敗就顯示整頁錯誤。文章詳情先取得文章才能知道酒廠 ID，因此有關聯酒款時會多等一次往返。後端另提供商品單筆查詢，前台目前仍從清單取出該商品。
+互不相依的請求用 `Promise.all` 並行載入，其中一項失敗就顯示整頁錯誤。後端另提供商品單筆查詢，圖鑑詳情目前仍從清單取出該商品。
 
 圖鑑排序支援 `asc`、`desc`，依酒精濃度排列。網址使用 `view=saved` 表示收藏，`kind` 保留給自訂分類。收藏只存於瀏覽器的 `isle.favorites`。
 
@@ -29,16 +29,27 @@
 | --- | --- |
 | `/api/topics` | 啟用分類陣列，欄位 id、name。先依 position，再依 id 升冪排列。 |
 | `/api/stories?topic=1` | topic 為選填整數。回傳已發布且分類啟用的文章，依 publishedUtc、id 由新到舊排列。欄位有 id、title、summary、photo、publishedUtc、topicId、topic、bottleId。 |
-| `/api/stories/{id}` | 同樣檢查發布與分類狀態。增加 body，以 bottle 物件取代 bottleId。無可見關聯時回傳 null。 |
+| `/api/stories/{id}` | 同樣檢查發布與分類狀態。增加 body，以 bottle 和 maker 兩個摘要取代 bottleId。 |
 | `/api/bottles` | 商品和所屬酒廠皆上架才列出。優先排列有上傳圖及有瓶身圖的商品。 |
 | `/api/bottles/{id}` | 單一可見商品，包含 makerId、kind、notes、abv、volume、process、nose、palate、finish、pairing 等欄位。容量單位為 mL，abv 為百分數。 |
 | `/api/makers` | 上架酒廠陣列，新增酒廠優先。首頁最多使用前五筆。 |
 | `/api/makers/{id}` | 單一上架酒廠，包含 region、description、heading、history、technique、ingredient 等欄位。 |
 | `/media/{id}` | 仍被公開商品或酒廠使用的上傳圖。回傳 image/jpeg，設定 Cache-Control 為 no-store。 |
 
-商品與酒廠也包含 id、name、english、photo、imageId 與 listed。revision 保留在伺服器端。內建圖片由 photo 或商品 label 選取，imageId 有值時優先載入上傳圖。
+商品與酒廠自己的端點也包含 id、name、english、photo、imageId 與 listed。revision 保留在伺服器端。內建圖片由 photo 或商品 label 選取，imageId 有值時優先載入上傳圖。
 
-**回應狀態**　成功為 200，查無符合項目的列表回傳空陣列。單筆資料不存在或不公開時回傳 404。topic 若無法轉為整數，回傳 400。公開文章連到下架商品時，文章仍為 200，列表的 bottleId 與詳情的 bottle 均為 null。
+**回應狀態**　成功為 200，查無符合項目的列表回傳空陣列。單筆資料不存在或不公開時回傳 404。topic 若無法轉為整數，回傳 400。
+
+### 文章詳情的欄位變更
+
+[StoryDetailDto](../Data/StoryDetailDto.cs) 保留文章欄位，新增 `maker`，並將原本的完整 `bottle` 縮減為卡片所需欄位。若其他前端需要製程等詳細資料，請改讀 `/api/bottles/{id}`。
+
+| 物件 | 欄位 |
+| --- | --- |
+| `bottle` | id、name、kind、abv、photo、label、imageId、makerId |
+| `maker` | id、name、photo、imageId |
+
+酒款和所屬酒廠都上架時才回傳兩個摘要。任一方下架或文章未連結酒款時，公開文章仍回傳 200，列表的 `bottleId`、詳情的 `bottle` 與 `maker` 都是 `null`。可參考[查詢設計與驗證](decisions.md)。
 
 可在新建示範資料上執行以下讀取範例。
 

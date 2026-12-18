@@ -1,20 +1,6 @@
 import { ref } from 'vue'
 import { ApiError, getJson } from '../api/client.js'
 
-async function loadStory(id) {
-  const story = await getJson('stories/' + id)
-  if (!story.bottle) return { story, makers: [] }
-
-  // 酒廠是補充資訊，查詢失敗時仍保留文章和文中酒款。
-  try {
-    const maker = await getJson('makers/' + story.bottle.makerId)
-    return { story, makers: [maker] }
-  } catch (error) {
-    if (!(error instanceof ApiError)) throw error
-    return { story, makers: [] }
-  }
-}
-
 async function fetchPage(section, id) {
   if (id !== null && (!Number.isSafeInteger(id) || id <= 0)) return null
 
@@ -26,7 +12,7 @@ async function fetchPage(section, id) {
   }
 
   if (section === 'stories') {
-    if (id !== null) return loadStory(id)
+    if (id !== null) return { story: await getJson('stories/' + id) }
     const [stories, topics] = await Promise.all([getJson('stories'), getJson('topics')])
     return { stories, topics }
   }
