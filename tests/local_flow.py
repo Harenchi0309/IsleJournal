@@ -133,6 +133,102 @@ def story_detail_flow(folder):
     print('PASS: unlinked story and one projected SQL command per article request')
 
 
+def maker_detail_flow(folder):
+    folder.mkdir()
+    (folder / 'wwwroot').symlink_to(ROOT / 'wwwroot', target_is_directory=True)
+    log = folder / 'commands.jsonl'
+    expected_sql = {}
+
+    def detail(maker_id, status=200):
+        path = f'/api/makers/{maker_id}/detail'
+        expected_sql.setdefault(path, []).append(3 if status == 200 else 1)
+        body = request(path, status=status)
+        return json.loads(body) if status == 200 else None
+
+    with log.open('w') as output, server(folder, demo=False, sql_log=output):
+        makers = api('makers')
+        bottles = api('bottles')
+        stories = api('stories')
+        cards = {b['id']: b for b in api('bottles/search?pageSize=100')['items']}
+        fields = ('id', 'name', 'english', 'region', 'photo', 'imageId', 'description',
+                  'heading', 'history', 'ingredient', 'technique')
+        for maker in makers:
+            # Compare both lists against the original Vue filtering and ordering.
+            ids = [b['id'] for b in bottles if b['makerId'] == maker['id']]
+            assert detail(maker['id']) == {
+                'maker': {key: maker[key] for key in fields},
+                'bottles': [cards[i] for i in ids],
+                'relatedStories': [{'id': s['id'], 'title': s['title']}
+                                   for s in stories if s['bottleId'] in ids]
+            }
+        detail(9999, status=404)
+
+        def check(bottle_ids, story_ids):
+            data = detail(1)
+            assert data['maker']['id'] == 1
+            assert [b['id'] for b in data['bottles']] == bottle_ids, data
+            assert [s['id'] for s in data['relatedStories']] == story_ids, data
+
+        with closing(sqlite3.connect(folder / 'App_Data/journal.db')) as db:
+            with db:
+                db.execute('UPDATE Makers SET Listed = 0 WHERE Id = 1')
+            detail(1, status=404)
+            with db:
+                db.execute('UPDATE Makers SET Listed = 1 WHERE Id = 1')
+                db.execute("UPDATE Bottles SET ImageId = 'test-image' WHERE Id = 3")
+                db.execute('UPDATE Stories SET PublishedUtc = (SELECT PublishedUtc FROM Stories WHERE Id = 1) WHERE Id = 3')
+            check([3, 1], [3, 1])
+            with db:
+                db.execute('UPDATE Topics SET Active = 0 WHERE Id = 1')
+            check([3, 1], [3])
+            with db:
+                db.execute('UPDATE Topics SET Active = 1 WHERE Id = 1')
+                db.execute('UPDATE Stories SET Stage = 0 WHERE Id = 3')
+            check([3, 1], [1])
+            with db:
+                db.execute('UPDATE Stories SET Stage = 2, BottleId = NULL WHERE Id = 3')
+            check([3, 1], [1])
+            with db:
+                db.execute('UPDATE Bottles SET Listed = 0 WHERE Id = 1')
+            check([3], [])
+            with db:
+                db.execute('UPDATE Bottles SET Listed = 0 WHERE Id = 3')
+            check([], [])
+
+            # 100 public bottles, 50 articles all linked to the same bottle.
+            with db:
+                db.executemany("""
+                    INSERT INTO Bottles (Id, Name, Kind, Notes, Photo, MakerId, Listed, Revision,
+                        English, Process, Nose, Palate, Finish, Pairing, Abv, Volume)
+                    SELECT ?, Name, Kind, Notes, Photo, 1, 1, Revision,
+                        English, Process, Nose, Palate, Finish, Pairing, Abv, Volume
+                    FROM Bottles WHERE Id = 1
+                """, [(i,) for i in range(101, 201)])
+                db.executemany("""
+                    INSERT INTO Stories (Id, Title, Summary, Body, Photo, TopicId, BottleId,
+                        Stage, PublishedUtc, Revision)
+                    SELECT ?, Title, Summary, Body, Photo, TopicId, 101, Stage, PublishedUtc, Revision
+                    FROM Stories WHERE Id = 1
+                """, [(i,) for i in range(101, 151)])
+            check(list(range(101, 201)), list(range(150, 100, -1)))
+
+    for path, expected in expected_sql.items():
+        commands = sql_by_request(log, path)
+        assert list(map(len, commands.values())) == expected, path
+        for statements in commands.values():
+            assert '"Makers"' in statements[0] and 'JOIN' not in statements[0]
+            if len(statements) == 1:
+                continue
+            _, cards_sql, stories_sql = statements
+            assert '"Stories"' not in cards_sql and '"Process"' not in cards_sql
+            assert cards_sql.split('FROM', 1)[0].count(',') == 8
+            assert '"Topics"' in stories_sql and '"BottleId"' in stories_sql
+            assert stories_sql.split('FROM', 1)[0].count(',') == 1 and '"Body"' not in stories_sql
+            for sql in (cards_sql, stories_sql):
+                assert '"MakerId" = @' in sql and 'ORDER BY' in sql and 'CROSS JOIN' not in sql
+    print('PASS: maker DTO, visibility, 100 bottles + 50 stories without duplicates, 3 SQL on 200 / 1 on 404')
+
+
 def bottle_detail_flow(folder):
     folder.mkdir()
     (folder / 'wwwroot').symlink_to(ROOT / 'wwwroot', target_is_directory=True)
@@ -577,6 +673,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
         story_detail_flow(folder / 'story-detail')
+        maker_detail_flow(folder / 'maker-detail')
         bottle_detail_flow(folder / 'bottle-detail')
         bottle_search_flow(folder / 'bottle-search')
         bottle_kinds_flow(folder / 'bottle-kinds')

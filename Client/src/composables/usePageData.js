@@ -18,10 +18,13 @@ async function fetchPage(section, id) {
 
   if (section === 'makers') {
     if (id === null) return { makers: await getJson('makers') }
-    const [maker, bottles, stories] = await Promise.all([
-      getJson('makers/' + id), getJson('bottles'), getJson('stories')
-    ])
-    return { maker, bottles, stories }
+    const { maker, bottles, relatedStories } = await getJson('makers/' + id + '/detail')
+    if (maker?.id !== id || typeof maker.name !== 'string' ||
+        !Array.isArray(bottles) || !bottles.every(b => Number.isInteger(b?.id) && b.makerId === id) ||
+        !Array.isArray(relatedStories) || !relatedStories.every(s => Number.isInteger(s?.id) && typeof s.title === 'string')) {
+      throw new TypeError('Invalid maker detail')
+    }
+    return { maker, bottles, relatedStories }
   }
 
   if (section === 'bottles') {

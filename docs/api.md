@@ -16,7 +16,7 @@
 | `/stories` | `stories`、`topics` | 依網址的 topic 在已載入的清單篩選 |
 | `/stories/{id}` | `stories/{id}` | 文章回應已包含酒款與酒廠摘要，沒有可見關聯時只顯示文章 |
 | `/makers` | `makers` | 顯示酒廠列表 |
-| `/makers/{id}` | `makers/{id}`、`bottles`、`stories` | 取單一酒廠，再從公開清單篩選所屬酒款及相關文章 |
+| `/makers/{id}` | `makers/{id}/detail` | 一次取得酒廠介紹、旗下公開酒款卡片與相關文章連結 |
 | `/bottles` | `bottles/search`、`bottles/kinds` | 圖鑑同時載入當頁與分類。搜尋、排序和翻頁只重查當頁 |
 | `/bottles?view=saved` | `bottles/kinds`，有有效收藏 ID 時另送 `POST bottles/by-ids` | 去重後每批最多 100 筆，合併全部卡片再排序、分頁 |
 | `/bottles/{id}` | `bottles/{id}/detail` | 一次取得酒款詳情、酒廠摘要與最多 3 張推薦卡片 |
@@ -43,6 +43,7 @@
 | `/api/bottles/{id}/detail` | 詳情頁使用的 `bottle`、`maker` 和 `recommendations`。商品或所屬酒廠未上架時回傳 404。 |
 | `/api/makers` | 上架酒廠陣列，新增酒廠優先。首頁最多使用前五筆。 |
 | `/api/makers/{id}` | 單一上架酒廠，包含 region、description、heading、history、technique、ingredient 等欄位。 |
+| `/api/makers/{id}/detail` | 酒廠詳情頁使用的 `maker`、`bottles` 和 `relatedStories`。酒廠不存在或已下架時回傳 404。 |
 | `/media/{id}` | 仍被公開商品或酒廠使用的上傳圖。回傳 image/jpeg，設定 Cache-Control 為 no-store。 |
 
 原有商品及酒廠陣列與單筆端點也包含 id、name、english、photo、imageId 與 listed。revision 保留在伺服器端。內建圖片由 photo 或商品 label 選取，imageId 有值時優先載入上傳圖。
@@ -109,6 +110,18 @@ curl -fsS 'http://127.0.0.1:5186/api/bottles/by-ids' \
 - `q` 選填，沿用圖鑑的關鍵字比對。重複 ID 只查一次，酒款或所屬酒廠下架、找不到或不符合搜尋的 ID 都略過。範例只會取得 ID 1 的卡片。
 - 回傳按 ID 升冪排列的卡片陣列，每筆與搜尋端點的 `items` 元素相同。[Vue](../Client/src/favorites.js) 依序請求各批，等全部成功後才套用圖鑑排序並分頁。任一批失敗時顯示重試，重試從第一批開始。
 
+### 酒廠詳情、旗下酒款與相關文章
+
+[`GET /api/makers/{id}/detail`](../Data/MakerDetail.cs) 使用 [MakerDetailDto](../Data/MakerDetailDto.cs)。原單筆端點 `GET /api/makers/{id}` 保留既有格式。
+
+| 欄位 | 內容 |
+| --- | --- |
+| `maker` | id、name、english、region、photo、imageId、description、heading、history、ingredient、technique |
+| `bottles` | 只列出該酒廠已上架的酒款，沿用圖鑑的 9 欄卡片及預設推薦順序 |
+| `relatedStories` | 只回傳文章 id 與 title。依發布時間由新到舊，同一時間按 id 降冪排列 |
+
+相關文章須已發布、分類啟用，且連結至該酒廠目前上架的酒款。下架酒款會移除這裡的文章連結，文章本身仍依專欄的公開規則顯示。已上架酒廠即使沒有公開酒款也會回傳 200，兩份清單均為空陣列。
+
 ### 酒款詳情與推薦
 
 [`GET /api/bottles/{id}/detail`](../Data/BottleSearch.cs) 使用 [BottleDetailDto](../Data/BottleDetailDto.cs)。原單筆端點 `GET /api/bottles/{id}` 保留既有格式。
@@ -141,6 +154,7 @@ curl -fsS 'http://127.0.0.1:5186/api/stories/5'
 curl -fsS 'http://127.0.0.1:5186/api/bottles/5'
 curl -fsS 'http://127.0.0.1:5186/api/bottles/5/detail'
 curl -fsS 'http://127.0.0.1:5186/api/makers/3'
+curl -fsS 'http://127.0.0.1:5186/api/makers/1/detail'
 ```
 
 初始分類回應如下。變更排序或停用分類後，結果會跟著改變。

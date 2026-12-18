@@ -107,7 +107,7 @@ internal static class BottleSearch
              x.Maker.Region).ToLower().Contains(EF.Parameter(term).ToLower()));
     }
 
-    private static IQueryable<BottleListItemDto> Cards(IQueryable<BottleWithMaker> query) =>
+    internal static IQueryable<BottleListItemDto> Cards(IQueryable<BottleWithMaker> query) =>
         query.Select(x => new BottleListItemDto(
             x.Bottle.Id, x.Bottle.Name, x.Bottle.Kind, x.Bottle.Abv, x.Bottle.Photo,
             x.Bottle.Label, x.Bottle.ImageId, x.Bottle.MakerId, x.Maker.Name));

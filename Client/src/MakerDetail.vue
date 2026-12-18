@@ -1,21 +1,11 @@
 <script setup>
-import { computed } from 'vue'
 import BottleCard from './BottleCard.vue'
 import Photo from './Photo.vue'
 
-const props = defineProps({
+defineProps({
   maker: { type: Object, required: true },
   bottles: { type: Array, required: true },
-  stories: { type: Array, required: true }
-})
-
-const products = computed(() =>
-  props.bottles.filter(bottle => bottle.makerId === props.maker.id)
-)
-
-const relatedStories = computed(() => {
-  const bottleIds = new Set(products.value.map(bottle => bottle.id))
-  return props.stories.filter(story => bottleIds.has(story.bottleId))
+  relatedStories: { type: Array, required: true }
 })
 </script>
 
@@ -37,10 +27,10 @@ const relatedStories = computed(() => {
       <a :href="'/stories/' + story.id">專欄　・　{{ story.title }} ↗</a>
     </p>
   </div>
-  <section v-if="products.length" class="block">
+  <section v-if="bottles.length" class="block">
     <h2>代表酒款</h2>
     <div class="cards">
-      <BottleCard v-for="bottle in products" :key="bottle.id" :bottle="bottle" :makers="[maker]" />
+      <BottleCard v-for="bottle in bottles" :key="bottle.id" :bottle="bottle" />
     </div>
   </section>
 </template>

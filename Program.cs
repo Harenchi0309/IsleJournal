@@ -99,6 +99,7 @@ api.MapGet("/bottles/kinds", (Journal db, CancellationToken ct) => db.PublicBott
     .OrderBy(kind => kind)
     .ToListAsync(ct));
 api.MapGet("/makers", (Journal db) => db.PublicMakers.OrderByDescending(m => m.Id > 7 ? m.Id : 0).ThenByDescending(m => m.Id >= 3).ThenBy(m => m.Id).ToListAsync());
+api.MapGet("/makers/{id:int}/detail", MakerDetail.GetDetail);
 
 api.MapGet("/bottles/{id:int}", async (Journal db, int id) =>
     await db.PublicBottles.FirstOrDefaultAsync(x => x.Id == id) is Bottle b ? Results.Ok(b) : Results.NotFound());

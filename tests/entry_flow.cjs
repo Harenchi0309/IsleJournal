@@ -11,7 +11,7 @@ async function checkPageRequests(page, requests) {
     ['/stories?topic=2', ['stories', 'topics']],
     ['/stories/3', ['stories/3']],
     ['/makers', ['makers']],
-    ['/makers/1', ['makers/1', 'bottles', 'stories']],
+    ['/makers/1', ['makers/1/detail']],
     ['/bottles', ['bottles/kinds', 'bottles/search']],
     ['/bottles/5', ['bottles/5/detail']]
   ]
@@ -244,7 +244,7 @@ async function checkApiErrors(page) {
   assert.equal(await page.locator('.loading').count(), 0)
 }
 
-async function checkMakers(page) {
+async function checkMakers(page, requests) {
   const [makers, bottles, stories] = await Promise.all(
     ['makers', 'bottles', 'stories'].map(async name => (await page.request.get('/api/' + name)).json())
   )
@@ -258,24 +258,49 @@ async function checkMakers(page) {
   const products = bottles.filter(bottle => bottle.makerId === maker.id)
   const related = stories.filter(story => products.some(bottle => bottle.id === story.bottleId))
   assert(products.length > 1 && related.length > 0 && related.length < stories.length)
+  const start = requests.length
   await page.locator('main .articles a[href="/makers/1"]').click()
   assert.equal(await page.locator('.cover h1').textContent(), maker.name)
   assert.equal(await page.title(), '嶼釀｜' + maker.name)
   assert.equal(await page.locator('.prose .lead').textContent(), maker.description)
   assert.deepEqual(await paths('.cards .card'), products.map(bottle => '/bottles/' + bottle.id))
   assert.deepEqual(await paths('.prose a'), related.map(story => '/stories/' + story.id))
+  assert.deepEqual(await page.locator('.prose a').allTextContents(), related.map(s => '專欄　・　' + s.title + ' ↗'))
+  const main = await page.locator('main').textContent()
+  for (const text of [maker.region, maker.english, maker.heading, maker.history, maker.ingredient, maker.technique]) {
+    assert(main.includes(text), text)
+  }
   for (const label of await page.locator('.cards .card p').allTextContents()) {
     assert(label.includes(maker.name))
   }
+  assert.deepEqual(requests.slice(start).filter(url => url.startsWith(origin + '/api/')),
+    [origin + '/api/makers/1/detail'])
+  await page.locator('.prose a').first().click()
+  assert.equal(await page.locator('.reading h1').textContent(), related[0].title)
+  await page.goto('/makers/1')
+  await page.locator('.cards .card').first().click()
+  assert.equal(await page.locator('.product h1').textContent(), products[0].name)
+  await page.locator('.product .go').click()
+  assert.equal(await page.locator('.cover h1').textContent(), maker.name)
 
-  // Keep other makers' products visible in the API while hiding this maker's bottles.
-  await page.route('**/api/bottles', route => route.fulfill({
-    json: bottles.filter(bottle => bottle.makerId !== maker.id)
+  await page.route('**/api/makers/1/detail', route => route.fulfill({
+    json: { maker, bottles: [], relatedStories: [] }
   }), { times: 1 })
   await page.reload()
   assert.equal(await page.locator('.cover h1').textContent(), maker.name)
   assert.equal(await page.locator('main .block, .prose a').count(), 0)
 
+  await page.route('**/api/makers/1/detail', route => route.fulfill({
+    json: { maker, bottles: [bottles.find(b => b.makerId !== maker.id)], relatedStories: [] }
+  }), { times: 1 })
+  await page.reload()
+  await page.getByText('資料載入失敗，請稍後再試。').waitFor()
+  assert.equal(await page.locator('.cards .card').count(), 0)
+  const missing = await page.goto('/makers/9999')
+  assert.equal(missing.status(), 404)
+  await page.getByText('此內容尚未公開或已下架。').waitFor()
+  await page.goto('/makers/1')
+  await page.locator('.cover h1').waitFor()
   await page.route('**/api/makers', route => route.fulfill({ json: [] }), { times: 1 })
   await page.locator('.crumb a[href="/makers"]').click()
   await page.getByText('目前沒有公開的酒廠。', { exact: true }).waitFor()
@@ -383,8 +408,8 @@ const run = async () => {
     console.log('PASS: story detail, Taipei date, text formatting, linked and hidden bottles, topic breadcrumb')
     await checkApiErrors(page)
     console.log('PASS: 404, 500, disconnected request, invalid JSON and recovery on reload')
-    await checkMakers(page)
-    console.log('PASS: maker list and detail, related stories, bottle cards and empty states')
+    await checkMakers(page, requests)
+    console.log('PASS: one maker detail request, story and bottle navigation, empty, mismatched maker and 404')
     await page.goto('/')
     await page.locator('.hero').waitFor()
     await view('home')

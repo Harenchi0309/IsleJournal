@@ -51,7 +51,12 @@ onMounted(async () => {
         />
         <Catalog v-else-if="section === 'bottles'" />
         <template v-if="section === 'makers'">
-          <MakerDetail v-if="page.maker" :maker="page.maker" :bottles="page.bottles" :stories="page.stories" />
+          <MakerDetail
+            v-if="page.maker"
+            :maker="page.maker"
+            :bottles="page.bottles"
+            :related-stories="page.relatedStories"
+          />
           <MakerList v-else :makers="page.makers" />
         </template>
         <StoryDetail v-if="page.story" :story="page.story" />
