@@ -6,7 +6,7 @@ Vue 3 · Vite · ASP.NET Core 10 MVC · Bootstrap 5 · EF Core · SQLite
 
 [系統架構與 ER 圖](docs/architecture.md)　／　[API 與前台呼叫對照](docs/api.md)　／　[個人貢獻、素材與授權](docs/credits.md)　／　[整合測試](tests/local_flow.py)
 
-[技術決策](docs/decisions.md)　／　[開發心得 · 圖片 404 排查與上傳驗證](docs/development-notes.md)
+[技術決策](docs/decisions.md)　／　[開發心得 · 圖片 404 與上傳驗證](docs/development-notes.md)　／　[開發心得 · Vue 拆分、文章查詢與分類重試](docs/stage-8.md)
 
 ![嶼釀首頁，中央為霧嶺蒸餾所，下方五張小卡可切換酒廠](docs/screenshots/home.jpg)
 
