@@ -13,8 +13,7 @@ async function fetchPage(section, id) {
 
   if (section === 'stories') {
     if (id !== null) return { story: await getJson('stories/' + id) }
-    const [stories, topics] = await Promise.all([getJson('stories'), getJson('topics')])
-    return { stories, topics }
+    return { stories: await getJson('stories') }
   }
 
   if (section === 'makers') {
@@ -39,16 +38,19 @@ async function fetchPage(section, id) {
 export function usePageData(section, id) {
   const page = ref(null)
   const failure = ref('')
-  const homeTopics = ref([])
+  const showStoryList = !section || (section === 'stories' && id === null)
+  const topics = ref([])
   const topicStatus = ref('ready')
 
-  async function loadHomeTopics() {
+  async function loadTopics() {
     if (topicStatus.value === 'loading' || topicStatus.value === 'retrying') return
     topicStatus.value = topicStatus.value === 'error' ? 'retrying' : 'loading'
     try {
-      const topics = await getJson('topics')
-      if (!Array.isArray(topics)) throw new TypeError('Expected a topic list')
-      homeTopics.value = topics
+      const data = await getJson('topics')
+      if (!Array.isArray(data) || !data.every(t => Number.isInteger(t?.id) && typeof t.name === 'string')) {
+        throw new TypeError('Invalid topic list')
+      }
+      topics.value = data
       topicStatus.value = 'ready'
     } catch {
       topicStatus.value = 'error'
@@ -58,8 +60,8 @@ export function usePageData(section, id) {
   async function load() {
     page.value = null
     failure.value = ''
-    // 分類與首頁主內容同時載入，主內容不必等待分類。
-    if (!section) void loadHomeTopics()
+    // 文章列表可先顯示全部文章，不必等待分類。
+    if (showStoryList) void loadTopics()
     try {
       page.value = await fetchPage(section, id)
       if (!page.value) failure.value = '找不到這筆資料。'
@@ -68,5 +70,5 @@ export function usePageData(section, id) {
     }
   }
 
-  return { page, failure, load, homeTopics, topicStatus, loadHomeTopics }
+  return { page, failure, load, showStoryList, topics, topicStatus, loadTopics }
 }

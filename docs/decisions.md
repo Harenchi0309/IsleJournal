@@ -53,8 +53,10 @@
 
 以有公開酒款的 `/stories/3` 實測，JSON 請求從 2 次降為 1 次。文章 API 本身前後各執行 1 條 SQL，省下的是酒廠 API 及其查詢。另計 HTML 路由的可見性檢查，載入這筆示範頁面的查詢從 3 次降為 2 次。這次沒有測量整頁載入時間。
 
-## 09　首頁分類失敗時保留文章並單獨重試｜已實作
+## 09　首頁與專欄頁在分類失敗時保留文章並單獨重試｜已實作
 
 開發者提出，分類載入失敗時應先顯示全部文章，保留可用的酒廠和酒款，只重試分類。若把四個請求一起交給 `Promise.allSettled`，雖然能分別取得成功與失敗結果，但分類回應慢時仍得等它結束。
 
-因此 [usePageData.js](../Client/src/composables/usePageData.js) 另外追蹤分類狀態。[StoryList.vue](../Client/src/StoryList.vue) 暫停篩選並保留網址，重試期間停用按鈕。這樣多了幾個畫面狀態，但不必重建首頁，也能保留使用者剛切換的酒廠。獨立專欄頁仍沿用原本的錯誤處理。
+因此 [usePageData.js](../Client/src/composables/usePageData.js) 另外追蹤分類狀態。[StoryList.vue](../Client/src/StoryList.vue) 暫停篩選並保留網址，重試期間停用按鈕。這樣多了幾個畫面狀態，但不必重建首頁，也能保留使用者剛切換的酒廠。
+
+後續將相同做法套用到 `/stories`。兩頁共用 `showStoryList` 決定何時載入分類和顯示文章列表，文章詳情不會發出分類請求。[瀏覽器測試](../tests/entry_flow.cjs) 檢查分類失敗時仍能閱讀全部文章、每次重試只請求分類，以及恢復後能套用分享網址中的分類。
