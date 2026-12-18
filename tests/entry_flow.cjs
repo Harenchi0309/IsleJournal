@@ -55,6 +55,54 @@ async function checkStoryList(page, path) {
   await verify(topic, filtered)
 }
 
+async function checkTopicUrls(page, requests) {
+  const journal = page.locator('#journal')
+  const stories = await (await page.request.get('/api/stories')).json()
+  const links = journal.locator('.articles a')
+  const all = journal.getByRole('button', { name: '全部', exact: true })
+
+  async function verifyReset(path) {
+    await all.waitFor()
+    assert.deepEqual(await links.evaluateAll(nodes => nodes.map(node => node.pathname)),
+      stories.map(story => '/stories/' + story.id), 'Invalid topic should show all public stories')
+    assert.equal(await journal.locator('.chosen').textContent(), '全部')
+    assert.equal(page.url(), origin + path)
+  }
+
+  for (const value of ['99999', 'abc', '0', '']) {
+    await page.goto('/stories?topic=' + value)
+    await verifyReset('/stories')
+  }
+
+  // A real topic may have no articles. Its URL and selection must survive.
+  await page.route('**/api/topics', route => route.fulfill({
+    json: [{ id: 99999, name: '尚未投稿' }]
+  }), { times: 1 })
+  await page.goto('/stories?topic=99999')
+  assert.equal(await journal.locator('.chosen').textContent(), '尚未投稿')
+  assert.equal(await links.count(), 0)
+  assert.equal(page.url(), origin + '/stories?topic=99999')
+
+  // Keep the URL until a successful retry confirms that the topic is gone.
+  const stale = '/?topic=99999&from=demo#journal'
+  await page.route('**/api/topics', route => route.fulfill({ status: 500 }), { times: 1 })
+  await page.goto(stale)
+  const retry = journal.getByRole('button', { name: '重新載入分類' })
+  await retry.waitFor()
+  assert.equal(page.url(), origin + stale)
+  const start = requests.length
+  await retry.click()
+  await verifyReset('/?from=demo#journal')
+  assert.deepEqual(requests.slice(start).filter(url => url.startsWith(origin + '/api/')),
+    [origin + '/api/topics'])
+
+  const { topic, topicId } = stories[0]
+  await journal.getByRole('button', { name: topic, exact: true }).click()
+  assert.equal(page.url(), origin + '/?from=demo&topic=' + topicId + '#journal')
+  await all.click()
+  await verifyReset('/?from=demo#journal')
+}
+
 async function checkTopicRetry(page, requests, basePath) {
   const stories = await (await page.request.get('/api/stories')).json()
   const { topicId, topic } = stories[0]
@@ -82,6 +130,7 @@ async function checkTopicRetry(page, requests, basePath) {
 
   await page.goto(path)
   await journal.getByText('正在載入文章分類…').waitFor()
+  assert.equal(page.url(), origin + path)
   if (home) {
     await page.locator('.hero h1').waitFor()
     await page.locator('.panel .card').first().waitFor()
@@ -109,6 +158,7 @@ async function checkTopicRetry(page, requests, basePath) {
 
   await retry.click()
   await journal.getByText('正在重新載入分類…').waitFor()
+  assert.equal(page.url(), origin + path)
   assert(await retry.isDisabled())
   await retry.dispatchEvent('click')
   recovery.resolve()
@@ -121,7 +171,7 @@ async function checkTopicRetry(page, requests, basePath) {
 
   await journal.getByRole('button', { name: '全部', exact: true }).click()
   assert.deepEqual(await articleIds(), stories.map(story => story.id))
-  assert.equal(page.url(), origin + basePath)
+  assert.equal(page.url(), origin + basePath + (home ? '#journal' : ''))
 
   await page.route('**/api/stories', route => route.fulfill({ status: 500 }), { times: 1 })
   await page.goto(basePath)
@@ -304,6 +354,8 @@ const run = async () => {
     await page.locator('#journal').waitFor()
     console.log('PASS: compact screen, reduced motion, keyboard and mobile navigation')
     await checkStoryList(page, '/stories')
+    await checkTopicUrls(page, requests)
+    console.log('PASS: invalid topic URLs, valid empty topic, retry, other parameters and anchors')
     await checkTopicRetry(page, requests, '/')
     await checkTopicRetry(page, requests, '/stories')
     console.log('PASS: slow and failed topics, isolated retries, restored filter and required data failure on home and journal')

@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import Photo from './Photo.vue'
 
 const props = defineProps({
@@ -18,9 +18,26 @@ const articles = computed(() => {
 
 function selectTopic(id) {
   selectedTopicId.value = id
-  const query = id ? '?topic=' + id : ''
-  history.replaceState(null, '', location.pathname + query)
+  const url = new URL(window.location.href)
+  if (id) url.searchParams.set('topic', id)
+  else url.searchParams.delete('topic')
+  history.replaceState(history.state, '', url)
 }
+
+watch(
+  [() => props.topicStatus, () => props.topics],
+  ([status, topics]) => {
+    if (status !== 'ready') return
+
+    // 沒有 topic 和無效的 topic 都可能被轉成 0，須回到網址判斷。
+    const url = new URL(window.location.href)
+    if (!url.searchParams.has('topic')) return
+
+    const isValidTopic = topics.some(topic => topic.id === selectedTopicId.value)
+    if (!isValidTopic) selectTopic(0)
+  },
+  { immediate: true }
+)
 </script>
 
 <template>
