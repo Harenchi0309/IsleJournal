@@ -36,6 +36,7 @@
 | `/api/stories/{id}` | 同樣檢查發布與分類狀態。增加 body，以 bottle 和 maker 兩個摘要取代 bottleId。 |
 | `/api/bottles` | 商品和所屬酒廠皆上架才列出。優先排列有上傳圖及有瓶身圖的商品。 |
 | `/api/bottles/search` | 相同公開條件。回傳分頁資訊和酒款卡片，支援關鍵字、分類與酒精濃度排序。Vue 目前仍使用原清單。 |
+| `/api/bottles/kinds` | 至少有一款公開酒款的分類名稱，去重後按名稱升冪回傳字串陣列。Vue 尚未串接。 |
 | `/api/bottles/{id}` | 單一可見商品，包含 makerId、kind、notes、abv、volume、process、nose、palate、finish、pairing 等欄位。容量單位為 mL，abv 為百分數。 |
 | `/api/makers` | 上架酒廠陣列，新增酒廠優先。首頁最多使用前五筆。 |
 | `/api/makers/{id}` | 單一上架酒廠，包含 region、description、heading、history、technique、ingredient 等欄位。 |
@@ -44,6 +45,16 @@
 原有商品及酒廠陣列與單筆端點也包含 id、name、english、photo、imageId 與 listed。revision 保留在伺服器端。內建圖片由 photo 或商品 label 選取，imageId 有值時優先載入上傳圖。
 
 **回應狀態**　成功為 200，查無符合項目時，原有列表回傳空陣列，分頁查詢回傳空的 `items`。單筆資料不存在或不公開時回傳 404。topic 若無法轉為整數，回傳 400。
+
+### 商品分類
+
+`GET /api/bottles/kinds` 不需參數。分類來自全部公開酒款，不受搜尋字詞、選取的分類、排序或頁碼影響。初始示範資料有 10 款酒，回應為 HTTP 200。
+
+```json
+["啤酒", "威士忌", "清酒", "琴酒", "葡萄酒"]
+```
+
+同一分類只要還有一款酒及其酒廠都上架，就會保留。沒有任何公開酒款時回傳 HTTP 200 和 `[]`。API 不會自行加入「全部」或「收藏」，若後台真的建立了同名分類，仍會照原名回傳。
 
 ### 商品搜尋與分頁
 

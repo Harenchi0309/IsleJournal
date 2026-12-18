@@ -227,6 +227,54 @@ def verify_bottle_sql(commands, successes):
     print('PASS: 2 SQL commands per successful search, filtered count and paged 9-column projection')
 
 
+def bottle_kinds_flow(folder):
+    folder.mkdir()
+    (folder / 'wwwroot').symlink_to(ROOT / 'wwwroot', target_is_directory=True)
+    log = folder / 'commands.jsonl'
+    requests = 0
+
+    def check(expected, suffix=''):
+        nonlocal requests
+        actual = api('bottles/kinds' + suffix)
+        requests += 1
+        assert actual == expected, (actual, expected)
+
+    with log.open('w') as output, server(folder, demo=False, sql_log=output):
+        kinds = ['啤酒', '威士忌', '清酒', '琴酒', '葡萄酒']
+        check(kinds)
+        check(kinds, '?q=missing&kind=missing&sort=desc&page=2&pageSize=1')
+
+        with closing(sqlite3.connect(folder / 'App_Data/journal.db')) as db:
+            # Two makers share a kind. Hiding one must not hide the other's bottle.
+            with db:
+                db.execute('UPDATE Bottles SET Listed = Id IN (1, 2, 5, 6)')
+                db.execute("UPDATE Bottles SET Kind = '全部' WHERE Id = 2")
+                db.execute("UPDATE Bottles SET Kind = '收藏' WHERE Id = 6")
+            check(['全部', '威士忌', '收藏'])
+            with db:
+                db.execute('UPDATE Makers SET Listed = 0 WHERE Id = 3')
+            check(['全部', '威士忌', '收藏'])
+            with db:
+                db.execute('UPDATE Bottles SET Listed = 0 WHERE Id = 1')
+            check(['全部', '收藏'])
+            with db:
+                db.execute('UPDATE Makers SET Listed = 1 WHERE Id = 3')
+            check(['全部', '威士忌', '收藏'])
+            with db:
+                db.execute('UPDATE Bottles SET Listed = 0')
+            check([])
+
+    commands = sql_by_request(log, '/api/bottles/kinds')
+    assert len(commands) == requests, len(commands)
+    for statements in commands.values():
+        assert len(statements) == 1, statements
+        sql = statements[0]
+        assert re.search(r'SELECT DISTINCT "[^"]+"\."Kind"\s+FROM', sql), sql
+        assert re.search(r'ORDER BY "[^"]+"\."Kind"', sql), sql
+        assert 'LIMIT' not in sql and 'OFFSET' not in sql
+    print(f'PASS: {requests} kind requests, public visibility, distinct names, ordering, one SQL each')
+
+
 def editor_flow():
     assert len(api('bottles')) == 10 and len(api('makers')) == 7
     assert api('bottles/5')['volume']==700 and api('makers/3')['english']=='MIST RIDGE'
@@ -407,6 +455,7 @@ def main():
         folder = Path(tmp)
         story_detail_flow(folder / 'story-detail')
         bottle_search_flow(folder / 'bottle-search')
+        bottle_kinds_flow(folder / 'bottle-kinds')
         fresh = folder/'fresh'
         fresh.mkdir()
         (fresh/'wwwroot').symlink_to(ROOT/'wwwroot',target_is_directory=True)
