@@ -14,7 +14,7 @@ defineEmits(['reset-age'])
 const [, section, param] = location.pathname.split('/')
 const id = param ? Number(param) : null
 const labels = { stories: '品牌專欄', bottles: '酒款圖鑑', makers: '酒廠巡禮' }
-const { page, failure, load } = usePageData(section, id)
+const { page, failure, load, homeTopics, topicStatus, loadHomeTopics } = usePageData(section, id)
 const categoryLink = computed(() => '/bottles?' + new URLSearchParams({ kind: page.value.bottle.kind }))
 
 onMounted(async () => {
@@ -53,7 +53,9 @@ onMounted(async () => {
     <StoryList
       v-if="!section || (section === 'stories' && !id)"
       :stories="page.stories"
-      :topics="page.topics"
+      :topics="page.topics ?? homeTopics"
+      :topic-status="topicStatus"
+      @retry-topics="loadHomeTopics"
     />
     <footer><nav><a href="/">首頁</a><a href="/makers">酒廠巡禮</a><a href="/bottles">酒款圖鑑</a><a href="/stories">品牌專欄</a>
       <button @click="$emit('reset-age')">重新確認年齡</button>

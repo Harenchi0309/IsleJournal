@@ -4,12 +4,15 @@ import Photo from './Photo.vue'
 
 const props = defineProps({
   stories: { type: Array, required: true },
-  topics: { type: Array, required: true }
+  topics: { type: Array, required: true },
+  topicStatus: { type: String, default: 'ready' }
 })
+defineEmits(['retry-topics'])
 
 const selectedTopicId = ref(Number(new URLSearchParams(location.search).get('topic')) || 0)
 const articles = computed(() => {
-  if (!selectedTopicId.value) return props.stories
+  // 暫時顯示全部文章，保留網址的分類，重試成功後再套用。
+  if (props.topicStatus !== 'ready' || !selectedTopicId.value) return props.stories
   return props.stories.filter(story => story.topicId === selectedTopicId.value)
 })
 
@@ -26,7 +29,7 @@ function selectTopic(id) {
       <small>ISLAND JOURNAL</small>
       <h2>品牌專欄</h2>
     </div>
-    <div class="chips">
+    <div v-if="topicStatus === 'ready'" class="chips">
       <button :class="{ chosen: !selectedTopicId }" @click="selectTopic(0)">全部</button>
       <button
         v-for="topic in topics"
@@ -35,6 +38,21 @@ function selectTopic(id) {
         @click="selectTopic(topic.id)"
       >
         {{ topic.name }}
+      </button>
+    </div>
+    <div v-else class="chips topic-notice">
+      <span role="status">
+        <template v-if="topicStatus === 'error'">文章分類載入失敗，目前顯示全部文章。</template>
+        <template v-else-if="topicStatus === 'retrying'">正在重新載入分類…</template>
+        <template v-else>正在載入文章分類…</template>
+      </span>
+      <button
+        v-if="topicStatus !== 'loading'"
+        type="button"
+        :disabled="topicStatus === 'retrying'"
+        @click="$emit('retry-topics')"
+      >
+        重新載入分類
       </button>
     </div>
     <div class="articles">
@@ -50,3 +68,14 @@ function selectTopic(id) {
     <p v-if="!articles.length" class="center">尚無公開文章。</p>
   </section>
 </template>
+
+<style scoped>
+.topic-notice {
+  align-items: center;
+  text-align: center;
+}
+.topic-notice button:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+</style>

@@ -55,6 +55,70 @@ async function checkStoryList(page, path) {
   await verify(topic, filtered)
 }
 
+async function checkHomeTopicRetry(page, requests) {
+  const stories = await (await page.request.get('/api/stories')).json()
+  const { topicId, topic } = stories[0]
+  const path = '/?topic=' + topicId + '#journal'
+  const journal = page.locator('#journal')
+  const retry = journal.getByRole('button', { name: '重新載入分類' })
+  const articleIds = () => journal.locator('.articles a').evaluateAll(links =>
+    links.map(link => Number(link.pathname.split('/').pop())))
+
+  // Hold responses until the UI has been checked, without timing-dependent sleeps.
+  const initial = Promise.withResolvers()
+  const recovery = Promise.withResolvers()
+  let attempts = 0
+  await page.route('**/api/topics', async route => {
+    attempts++
+    if (attempts === 1) {
+      await initial.promise
+      return route.fulfill({ status: 500 })
+    }
+    if (attempts === 2) return route.abort('internetdisconnected')
+    await recovery.promise
+    return route.continue()
+  }, { times: 3 })
+
+  await page.goto(path)
+  await journal.getByText('正在載入文章分類…').waitFor()
+  await page.locator('.hero h1').waitFor()
+  await page.locator('.panel .card').first().waitFor()
+  assert.deepEqual(await articleIds(), stories.map(story => story.id))
+  initial.resolve()
+  await retry.waitFor()
+  assert.equal(await journal.locator('.chips button').count(), 1)
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+  const firstMaker = await page.locator('.copy h1').textContent()
+  // The mobile layout hides the arrows and keeps adjacent cards interactive.
+  await page.locator('.deck .tile.active + .tile').click()
+  const nextMaker = await page.locator('.copy h1').textContent()
+  assert.notEqual(firstMaker, nextMaker)
+
+  const start = requests.length
+  const failed = page.waitForEvent('requestfailed', request => request.url() === origin + '/api/topics')
+  await retry.click()
+  await failed
+  await journal.getByText('文章分類載入失敗，目前顯示全部文章。').waitFor()
+  assert.deepEqual(await articleIds(), stories.map(story => story.id))
+
+  await retry.click()
+  await journal.getByText('正在重新載入分類…').waitFor()
+  assert(await retry.isDisabled())
+  await retry.dispatchEvent('click')
+  recovery.resolve()
+  assert.equal(await journal.locator('.chosen').textContent(), topic)
+  assert.deepEqual(await articleIds(), stories.filter(s => s.topicId === topicId).map(s => s.id))
+  assert.deepEqual(requests.slice(start).filter(url => url.startsWith(origin + '/api/')),
+    [origin + '/api/topics', origin + '/api/topics'])
+  assert.equal(await page.locator('.copy h1').textContent(), nextMaker)
+  assert.equal(page.url(), origin + path)
+
+  await page.route('**/api/stories', route => route.fulfill({ status: 500 }), { times: 1 })
+  await page.goto('/')
+  await page.locator('.loading a').waitFor()
+  assert.equal(await journal.count(), 0)
+}
+
 async function checkStoryDetail(page, requests) {
   const path = '/stories/3'
   const story = await (await page.request.get('/api' + path)).json()
@@ -229,6 +293,8 @@ const run = async () => {
     await page.locator('#journal').waitFor()
     console.log('PASS: compact screen, reduced motion, keyboard and mobile navigation')
     await checkStoryList(page, '/stories')
+    await checkHomeTopicRetry(page, requests)
+    console.log('PASS: slow and failed homepage topics, isolated retries, restored filter and required data failure')
     await page.setViewportSize({width:1366,height:720})
     await page.goto('/')
     await checkStoryList(page, '/')
