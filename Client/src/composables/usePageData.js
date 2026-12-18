@@ -27,10 +27,13 @@ async function fetchPage(section, id) {
   if (section === 'bottles') {
     // 圖鑑由 Catalog 依篩選條件載入當頁，分類可單獨重試。
     if (id === null) return {}
-    // 詳情頁也用公開清單選出推薦酒款。
-    const [makers, bottles] = await Promise.all([getJson('makers'), getJson('bottles')])
-    const bottle = bottles.find(item => item.id === id)
-    return bottle ? { makers, bottles, bottle } : null
+    const { bottle, maker, recommendations } = await getJson('bottles/' + id + '/detail')
+    if (bottle?.id !== id || typeof bottle.name !== 'string' || typeof bottle.nose !== 'string' ||
+        !Number.isInteger(maker?.id) || typeof maker.name !== 'string' ||
+        !Array.isArray(recommendations) || !recommendations.every(b => Number.isInteger(b?.id))) {
+      throw new TypeError('Invalid bottle detail')
+    }
+    return { bottle, maker, recommendations }
   }
 
   return null

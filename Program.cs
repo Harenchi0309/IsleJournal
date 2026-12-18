@@ -91,6 +91,7 @@ api.MapGet("/stories/{id:int}", async (Journal db, int id, CancellationToken ct)
 });
 api.MapGet("/bottles", (Journal db) => db.PublicBottles.OrderByDescending(b => b.ImageId != null).ThenByDescending(b => b.Label != null).ThenBy(b => b.Id).ToListAsync());
 api.MapGet("/bottles/search", BottleSearch.GetPage);
+api.MapGet("/bottles/{id:int}/detail", BottleSearch.GetDetail);
 api.MapPost("/bottles/by-ids", BottleSearch.ByIds);
 api.MapGet("/bottles/kinds", (Journal db, CancellationToken ct) => db.PublicBottles
     .Select(b => b.Kind)

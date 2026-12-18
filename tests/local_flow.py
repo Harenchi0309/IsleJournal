@@ -133,6 +133,73 @@ def story_detail_flow(folder):
     print('PASS: unlinked story and one projected SQL command per article request')
 
 
+def bottle_detail_flow(folder):
+    folder.mkdir()
+    (folder / 'wwwroot').symlink_to(ROOT / 'wwwroot', target_is_directory=True)
+    log = folder / 'commands.jsonl'
+    bottle_fields = ('id', 'name', 'english', 'kind', 'notes', 'photo', 'label', 'imageId',
+                     'abv', 'volume', 'process', 'nose', 'palate', 'finish', 'pairing')
+    maker_fields = ('id', 'name', 'region', 'photo', 'imageId')
+    with log.open('w') as output, server(folder, demo=False, sql_log=output):
+        bottles = api('bottles')
+        makers = {m['id']: m for m in api('makers')}
+        cards = {b['id']: b for b in api('bottles/search?pageSize=100')['items']}
+        for bottle in bottles:
+            maker = makers[bottle['makerId']]
+            # Compare against the original Vue rule, preserving the legacy order within each group.
+            others = [b for b in bottles if b['id'] != bottle['id']]
+            others.sort(key=lambda b: b['kind'] != bottle['kind'])
+            detail = api(f'bottles/{bottle["id"]}/detail')
+            assert detail == {
+                'bottle': {key: bottle[key] for key in bottle_fields},
+                'maker': {key: maker[key] for key in maker_fields},
+                'recommendations': [cards[b['id']] for b in others[:3]]
+            }, detail
+
+        request('/api/bottles/9999/detail', status=404)
+        with closing(sqlite3.connect(folder / 'App_Data/journal.db')) as db:
+            for maker_up, bottle_up in [(1, 0), (0, 1), (0, 0), (1, 1)]:
+                with db:
+                    db.execute('UPDATE Makers SET Listed = ? WHERE Id = 3', (maker_up,))
+                    db.execute('UPDATE Bottles SET Listed = ? WHERE Id = 5', (bottle_up,))
+                request('/api/bottles/5/detail', status=200 if maker_up and bottle_up else 404)
+
+            def check(expected):
+                detail = api('bottles/5/detail')
+                assert [b['id'] for b in detail['recommendations']] == expected, detail
+
+            with db:
+                db.execute("UPDATE Bottles SET ImageId = 'uploaded' WHERE Id IN (3, 8)")
+            check([3, 10, 1])
+            with db:
+                db.execute('UPDATE Makers SET Listed = 0 WHERE Id = 1')
+                db.execute('UPDATE Bottles SET Listed = 0 WHERE Id = 10')
+            check([8, 6, 7])
+            with db:
+                db.execute('UPDATE Bottles SET Listed = 0 WHERE Id NOT IN (5, 6)')
+            check([6])
+            with db:
+                db.execute('UPDATE Bottles SET Listed = 0 WHERE Id = 6')
+            check([])
+
+    for bottle in bottles:
+        commands = sql_by_request(log, f'/api/bottles/{bottle["id"]}/detail')
+        expected_counts = [1] * 3 + [2] * 6 if bottle['id'] == 5 else [2]
+        assert sorted(map(len, commands.values())) == expected_counts, commands
+        for statements in commands.values():
+            main = statements[0]
+            assert 'INNER JOIN' in main and '"Region"' in main and '"Process"' in main
+            assert '"History"' not in main and '"Revision"' not in main
+            if len(statements) == 2:
+                cards_sql = statements[1]
+                assert 'ORDER BY' in cards_sql and 'LIMIT' in cards_sql and '<>' in cards_sql
+                assert 'INNER JOIN' in cards_sql and '"Process"' not in cards_sql
+                assert cards_sql.split('FROM', 1)[0].count(',') == 8
+    missing = sql_by_request(log, '/api/bottles/9999/detail')
+    assert list(map(len, missing.values())) == [1]
+    print('PASS: bottle details, maker summaries, recommendation order and fallback, 2 SQL on 200 / 1 on 404')
+
+
 def bottle_search_flow(folder):
     folder.mkdir()
     (folder / 'wwwroot').symlink_to(ROOT / 'wwwroot', target_is_directory=True)
@@ -510,6 +577,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
         story_detail_flow(folder / 'story-detail')
+        bottle_detail_flow(folder / 'bottle-detail')
         bottle_search_flow(folder / 'bottle-search')
         bottle_kinds_flow(folder / 'bottle-kinds')
         bottle_ids_flow(folder / 'bottle-ids')

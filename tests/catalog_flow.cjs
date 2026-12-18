@@ -246,12 +246,61 @@ async function checkRace(page, input) {
   console.log('PASS: stale success, stale failure and cleanup on age reset')
 }
 
+async function checkBottleDetail(page, requests, origin) {
+  const endpoint = '/api/bottles/5/detail'
+  const detail = await (await page.request.get(endpoint)).json()
+  const { bottle, maker, recommendations } = detail
+  const start = requests.length
+  await page.goto('/bottles/5')
+  await page.locator('.product h1').waitFor()
+  assert.equal(await page.title(), '嶼釀｜' + bottle.name)
+  assert.equal(await page.locator('.product h1').textContent(), bottle.name)
+  assert.equal(await page.locator('.product .go').getAttribute('href'), '/makers/' + maker.id)
+  assert.equal(await page.locator('.product .go strong').textContent(), maker.name)
+  const main = await page.locator('main').textContent()
+  for (const value of [bottle.english, bottle.notes, bottle.process, bottle.nose, bottle.palate,
+    bottle.finish, bottle.pairing, maker.region, bottle.volume + ' mL', bottle.abv + '% vol.']) {
+    assert(main.includes(value), value)
+  }
+  assert.deepEqual(await page.locator('.cards .card').evaluateAll(nodes => nodes.map(n => n.pathname)),
+    ['/bottles/10', '/bottles/1', '/bottles/3'])
+  const labels = await page.locator('.cards .card p').allTextContents()
+  assert.deepEqual(labels, recommendations.map(b => b.makerName + '　↗'))
+  await page.getByRole('button', { name: '放大圖片' }).click()
+  await page.locator('dialog[open] img').waitFor()
+  const dialog = page.getByRole('dialog', { name: bottle.name })
+  await dialog.getByRole('button', { name: '關閉', exact: true }).click()
+  await dialog.waitFor({ state: 'hidden' })
+  assert.deepEqual(requests.slice(start).filter(url => url.startsWith(origin + '/api/')), [origin + endpoint])
+  await page.locator('.cards .card').first().click()
+  await page.getByRole('heading', { name: recommendations[0].name, exact: true }).waitFor()
+
+  await page.route('**' + endpoint, route => route.fulfill({
+    json: { ...detail, recommendations: [] }
+  }), { times: 1 })
+  await page.goto('/bottles/5')
+  await page.locator('.product h1').waitFor()
+  assert.equal(await page.getByText('延伸探索').count(), 0)
+  const missing = await page.goto('/bottles/9999')
+  assert.equal(missing.status(), 404)
+  await page.getByText('此內容尚未公開或已下架。').waitFor()
+  assert.equal(await page.locator('.product, .cards, .tools').count(), 0)
+  await page.route('**' + endpoint, route => route.fulfill({ json: { bottle } }), { times: 1 })
+  await page.goto('/bottles/5')
+  await page.getByText('資料載入失敗，請稍後再試。').waitFor()
+  console.log('PASS: one bottle detail request, tasting notes, maker, zoom, recommendations, empty, 404 and malformed data')
+}
+
 async function checkSpecialKinds(page) {
   const button = name => page.getByRole('button', { name, exact: true })
   const bottles = (await (await page.request.get('/api/bottles')).json())
   const names = new Map([[5, 'Gin & Tonic + #'], [1, '收藏'], [2, '全部']])
   for (const bottle of bottles) if (names.has(bottle.id)) bottle.kind = names.get(bottle.id)
-  await page.route('**/api/bottles', route => route.fulfill({ json: bottles }), { times: 1 })
+  await page.route('**/api/bottles/5/detail', async route => {
+    const detail = await (await route.fetch()).json()
+    detail.bottle.kind = names.get(5)
+    await route.fulfill({ json: detail })
+  }, { times: 1 })
   await page.route('**/api/bottles/kinds', route => route.fulfill({ json: [...names.values()] }), { times: 1 })
   await page.route('**/api/bottles/search*', route => {
     const kind = new URL(route.request().url()).searchParams.get('kind')
@@ -270,4 +319,4 @@ async function checkSpecialKinds(page) {
   await page.locator('.cards a[href="/bottles/2"]').waitFor()
 }
 
-module.exports = { checkCatalog, checkSpecialKinds }
+module.exports = { checkCatalog, checkBottleDetail, checkSpecialKinds }

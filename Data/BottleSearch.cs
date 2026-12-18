@@ -8,6 +8,35 @@ internal sealed record BottleIdsRequest(
 
 internal static class BottleSearch
 {
+    public static async Task<IResult> GetDetail(Journal db, int id, CancellationToken ct)
+    {
+        var detail = await db.PublicCatalog
+            .Where(x => x.Bottle.Id == id)
+            .Select(x => new
+            {
+                Bottle = new BottleInfoDto(
+                    x.Bottle.Id, x.Bottle.Name, x.Bottle.English, x.Bottle.Kind, x.Bottle.Notes,
+                    x.Bottle.Photo, x.Bottle.Label, x.Bottle.ImageId, x.Bottle.Abv, x.Bottle.Volume,
+                    x.Bottle.Process, x.Bottle.Nose, x.Bottle.Palate, x.Bottle.Finish, x.Bottle.Pairing),
+                Maker = new BottleMakerDto(
+                    x.Maker.Id, x.Maker.Name, x.Maker.Region, x.Maker.Photo, x.Maker.ImageId)
+            })
+            .SingleOrDefaultAsync(ct);
+        if (detail is null) return Results.NotFound();
+
+        // 同類排在前面，保留其他類別作為不足三款時的候選。
+        var kind = detail.Bottle.Kind;
+        var candidates = db.PublicCatalog
+            .Where(x => x.Bottle.Id != id)
+            .OrderByDescending(x => x.Bottle.Kind == kind)
+            .ThenByDescending(x => x.Bottle.ImageId != null)
+            .ThenByDescending(x => x.Bottle.Label != null)
+            .ThenBy(x => x.Bottle.Id)
+            .Take(3);
+        var recommendations = await Cards(candidates).ToListAsync(ct);
+        return Results.Ok(new BottleDetailDto(detail.Bottle, detail.Maker, recommendations));
+    }
+
     public static async Task<IResult> ByIds(Journal db, BottleIdsRequest request, CancellationToken ct)
     {
         // 先限制原始數量，避免重複 ID 繞過每批上限。

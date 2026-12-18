@@ -19,13 +19,11 @@
 | `/makers/{id}` | `makers/{id}`、`bottles`、`stories` | 取單一酒廠，再從公開清單篩選所屬酒款及相關文章 |
 | `/bottles` | `bottles/search`、`bottles/kinds` | 圖鑑同時載入當頁與分類。搜尋、排序和翻頁只重查當頁 |
 | `/bottles?view=saved` | `bottles/kinds`，有有效收藏 ID 時另送 `POST bottles/by-ids` | 去重後每批最多 100 筆，合併全部卡片再排序、分頁 |
-| `/bottles/{id}` | `makers`、`bottles` | 詳情仍需清單產生推薦酒款 |
+| `/bottles/{id}` | `bottles/{id}/detail` | 一次取得酒款詳情、酒廠摘要與最多 3 張推薦卡片 |
 
 首頁的必要資料是酒廠、酒款和文章，由 `Promise.all` 一起等待。`/stories` 只需等文章清單。兩頁都同步啟動分類請求，分類延遲或失敗時仍可瀏覽全部文章，按「重新載入分類」只重送 `GET /api/topics`。重試成功後重新套用網址的 `topic`。若文章清單本身載入失敗，兩頁都會顯示整頁錯誤提示。
 
 兩頁都會等分類載入成功後才驗證網址。若 `topic` 無法對應到公開分類，會切回「全部」，只移除 `topic`，保留其他參數與錨點。有效分類即使沒有文章也會保持選取。詳見[失效分類網址的回歸測試](stage-9.md)。
-
-後端另提供商品單筆查詢，圖鑑詳情目前仍從清單取出該商品。
 
 [圖鑑查詢](../Client/src/composables/useCatalog.js) 從網址讀取 `kind`、`q`、`sort`、`page`，每頁 6 筆。輸入關鍵字後等 300 毫秒再搜尋，清空、換分類和排序都立即回到第一頁。頁碼超過最後一頁時會修正網址並查詢最後一頁。其他參數和錨點會保留。
 
@@ -42,6 +40,7 @@
 | `/api/bottles/search` | 相同公開條件。回傳分頁資訊和酒款卡片，支援關鍵字、分類與酒精濃度排序。 |
 | `/api/bottles/kinds` | 至少有一款公開酒款的分類名稱，去重後按名稱升冪回傳字串陣列。 |
 | `/api/bottles/{id}` | 單一可見商品，包含 makerId、kind、notes、abv、volume、process、nose、palate、finish、pairing 等欄位。容量單位為 mL，abv 為百分數。 |
+| `/api/bottles/{id}/detail` | 詳情頁使用的 `bottle`、`maker` 和 `recommendations`。商品或所屬酒廠未上架時回傳 404。 |
 | `/api/makers` | 上架酒廠陣列，新增酒廠優先。首頁最多使用前五筆。 |
 | `/api/makers/{id}` | 單一上架酒廠，包含 region、description、heading、history、technique、ingredient 等欄位。 |
 | `/media/{id}` | 仍被公開商品或酒廠使用的上傳圖。回傳 image/jpeg，設定 Cache-Control 為 no-store。 |
@@ -110,6 +109,18 @@ curl -fsS 'http://127.0.0.1:5186/api/bottles/by-ids' \
 - `q` 選填，沿用圖鑑的關鍵字比對。重複 ID 只查一次，酒款或所屬酒廠下架、找不到或不符合搜尋的 ID 都略過。範例只會取得 ID 1 的卡片。
 - 回傳按 ID 升冪排列的卡片陣列，每筆與搜尋端點的 `items` 元素相同。[Vue](../Client/src/favorites.js) 依序請求各批，等全部成功後才套用圖鑑排序並分頁。任一批失敗時顯示重試，重試從第一批開始。
 
+### 酒款詳情與推薦
+
+[`GET /api/bottles/{id}/detail`](../Data/BottleSearch.cs) 使用 [BottleDetailDto](../Data/BottleDetailDto.cs)。原單筆端點 `GET /api/bottles/{id}` 保留既有格式。
+
+| 欄位 | 內容 |
+| --- | --- |
+| `bottle` | id、name、english、kind、notes、photo、label、imageId、abv、volume、process、nose、palate、finish、pairing |
+| `maker` | id、name、region、photo、imageId |
+| `recommendations` | 與圖鑑搜尋使用相同的 9 欄酒款卡片，最多 3 筆 |
+
+推薦排除當前酒款，優先選同分類，其次依上傳圖、瓶身圖、ID 升冪排列。同分類不足時由其他分類補足。若只有當前酒款公開，仍回傳 200 和空的 `recommendations`，前台隱藏「延伸探索」。
+
 ### 文章詳情的欄位變更
 
 [StoryDetailDto](../Data/StoryDetailDto.cs) 保留文章欄位，新增 `maker`，並將原本的完整 `bottle` 縮減為卡片所需欄位。若其他前端需要製程等詳細資料，請改讀 `/api/bottles/{id}`。
@@ -128,6 +139,7 @@ curl -fsS 'http://127.0.0.1:5186/api/topics'
 curl -fsS 'http://127.0.0.1:5186/api/stories?topic=3'
 curl -fsS 'http://127.0.0.1:5186/api/stories/5'
 curl -fsS 'http://127.0.0.1:5186/api/bottles/5'
+curl -fsS 'http://127.0.0.1:5186/api/bottles/5/detail'
 curl -fsS 'http://127.0.0.1:5186/api/makers/3'
 ```
 

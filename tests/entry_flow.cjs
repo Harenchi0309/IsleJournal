@@ -1,7 +1,7 @@
 // Run against a local demo with the seed data and a temporary browser context.
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
-const { checkCatalog, checkSpecialKinds } = require('./catalog_flow.cjs')
+const { checkCatalog, checkBottleDetail, checkSpecialKinds } = require('./catalog_flow.cjs')
 const port = Number(process.env.ISLE_PORT || 5186)
 const origin = 'http://127.0.0.1:' + port
 
@@ -13,7 +13,7 @@ async function checkPageRequests(page, requests) {
     ['/makers', ['makers']],
     ['/makers/1', ['makers/1', 'bottles', 'stories']],
     ['/bottles', ['bottles/kinds', 'bottles/search']],
-    ['/bottles/5', ['makers', 'bottles']]
+    ['/bottles/5', ['bottles/5/detail']]
   ]
 
   for (const [path, expected] of cases) {
@@ -377,6 +377,7 @@ const run = async () => {
     console.log('PASS: story filtering, reload, reset and shared URLs on journal and home')
     await checkPageRequests(page, requests)
     console.log('PASS: exact API requests for home and six list/detail pages')
+    await checkBottleDetail(page, requests, origin)
     await checkCatalog(page, requests, origin)
     await checkStoryDetail(page, requests)
     console.log('PASS: story detail, Taipei date, text formatting, linked and hidden bottles, topic breadcrumb')

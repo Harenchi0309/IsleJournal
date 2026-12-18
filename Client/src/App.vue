@@ -23,7 +23,7 @@ onMounted(async () => {
   if (!page.value) return
 
   const { maker, bottle, story } = page.value
-  document.title = '嶼釀｜' + (maker?.name || bottle?.name || story?.title || labels[section] || '酒廠探索與品牌專欄')
+  document.title = '嶼釀｜' + (bottle?.name || maker?.name || story?.title || labels[section] || '酒廠探索與品牌專欄')
   await nextTick()
   if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView()
 })
@@ -43,7 +43,12 @@ onMounted(async () => {
           <template v-if="page.bottle"><i>／</i><a :href="categoryLink">{{ page.bottle.kind }}</a></template>
           <template v-if="page.story"><i>／</i><a :href="'/stories?topic='+page.story.topicId">{{page.story.topic}}</a></template>
         </div>
-        <BottleDetail v-if="page.bottle" :wine="page.bottle" :makers="page.makers" :bottles="page.bottles" />
+        <BottleDetail
+          v-if="page.bottle"
+          :wine="page.bottle"
+          :maker="page.maker"
+          :recommendations="page.recommendations"
+        />
         <Catalog v-else-if="section === 'bottles'" />
         <template v-if="section === 'makers'">
           <MakerDetail v-if="page.maker" :maker="page.maker" :bottles="page.bottles" :stories="page.stories" />
