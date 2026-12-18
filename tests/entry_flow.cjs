@@ -4,6 +4,27 @@ const assert = require('node:assert/strict')
 const port = Number(process.env.ISLE_PORT || 5186)
 const origin = 'http://127.0.0.1:' + port
 
+async function checkPageRequests(page, requests) {
+  const story = await (await page.request.get('/api/stories/3')).json()
+  const cases = [
+    ['/', ['makers', 'bottles', 'stories', 'topics']],
+    ['/stories?topic=2', ['stories', 'topics']],
+    ['/stories/3', ['stories/3', 'makers/' + story.bottle.makerId]],
+    ['/makers', ['makers']],
+    ['/makers/1', ['makers/1', 'bottles', 'stories']],
+    ['/bottles', ['makers', 'bottles']],
+    ['/bottles/5', ['makers', 'bottles']]
+  ]
+
+  for (const [path, expected] of cases) {
+    const start = requests.length
+    await page.goto(path)
+    await page.locator('footer').waitFor()
+    const actual = requests.slice(start).filter(url => url.startsWith(origin + '/api/'))
+    assert.deepEqual(actual.sort(), expected.map(endpoint => origin + '/api/' + endpoint).sort(), path)
+  }
+}
+
 async function checkStoryList(page, path) {
   const journal = page.locator('#journal')
   const chosen = journal.locator('.chips .chosen')
@@ -35,7 +56,7 @@ async function checkStoryList(page, path) {
   await verify(topic, filtered)
 }
 
-async function checkStoryDetail(page) {
+async function checkStoryDetail(page, requests) {
   const path = '/stories/3'
   const story = await (await page.request.get('/api' + path)).json()
   assert.notEqual(story.id, story.bottle.makerId, 'Exercise distinct story and maker IDs')
@@ -47,6 +68,13 @@ async function checkStoryDetail(page) {
   assert.equal(await page.locator('.cards .card').getAttribute('href'), '/bottles/' + story.bottle.id)
   assert.equal(await page.locator('.cards .card h3').textContent(), story.bottle.name)
 
+  // An optional maker lookup can fail without hiding the article or its bottle.
+  await page.route('**/api/makers/' + story.bottle.makerId, route => route.fulfill({ status: 500 }), { times: 1 })
+  await page.reload()
+  assert.equal(await page.locator('.reading h1').textContent(), story.title)
+  assert.equal(await page.locator('.cards .card h3').textContent(), story.bottle.name)
+  assert.equal(await page.locator('.prose .go, .cards .card p').count(), 0)
+
   // A story stays readable when its linked bottle is no longer public.
   await page.route('**/api' + path, route => route.fulfill({ json: {
     ...story,
@@ -54,8 +82,10 @@ async function checkStoryDetail(page) {
     publishedUtc: '2026-01-01T16:30:00Z',
     body: '## 小標題\r\n\r\n第一段\n<b>純文字</b>'
   }}), { times: 1 })
+  const start = requests.length
   await page.reload()
   assert.match(await page.locator('.reading small').textContent(), /2026\/1\/2/)
+  assert.deepEqual(requests.slice(start).filter(url => url.startsWith(origin + '/api/')), [origin + '/api' + path])
   assert.equal(await page.locator('.prose h3').textContent(), '小標題')
   assert.deepEqual(await page.locator('.prose p:not(.lead)').allTextContents(), ['第一段', '<b>純文字</b>'])
   assert.equal(await page.locator('.prose .go, main .block').count(), 0)
@@ -207,7 +237,9 @@ const run = async () => {
     await page.goto('/')
     await checkStoryList(page, '/')
     console.log('PASS: story filtering, reload, reset and shared URLs on journal and home')
-    await checkStoryDetail(page)
+    await checkPageRequests(page, requests)
+    console.log('PASS: exact API requests for home and six list/detail pages')
+    await checkStoryDetail(page, requests)
     console.log('PASS: story detail, Taipei date, text formatting, linked and hidden bottles, topic breadcrumb')
     await checkApiErrors(page)
     console.log('PASS: 404, 500, disconnected request, invalid JSON and recovery on reload')

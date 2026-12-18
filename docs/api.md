@@ -6,19 +6,22 @@
 
 ## Vue 實際呼叫
 
-下表以 [App.vue](../Client/src/App.vue) 的初次載入流程為準。[Entry.vue](../Client/src/Entry.vue) 先判斷年齡確認狀態。確認頁及果園頁不呼叫下列 API。確認結果僅用於前台分流，不收集生日，也無法驗證身分或限制直接存取公開 API。後台的登入與角色檢查獨立運作。
+[Entry.vue](../Client/src/Entry.vue) 先判斷年齡確認狀態。確認頁及果園頁不呼叫下列 API。確認結果僅用於前台分流，不收集生日，也無法驗證身分或限制直接存取公開 API。後台的登入與角色檢查獨立運作。
 
-確認後所有內容頁面都讀取 `/api/makers` 及 `/api/bottles`。如有上傳圖片，[Photo.vue](../Client/src/Photo.vue) 與 [BottleImage.vue](../Client/src/BottleImage.vue) 會使用圖片網址。
+[App.vue](../Client/src/App.vue) 解析網址，將頁面和 ID 傳給 [usePageData.js](../Client/src/composables/usePageData.js)。它決定要載入哪些資料，透過 [client.js](../Client/src/api/client.js) 發送請求。下表只統計初次載入的 JSON 請求，省略共同前綴 `/api/`。圖片請求另計。
 
-| 前台頁面 | 另外讀取 | 前端處理 |
+| 前台頁面 | 讀取端點 | 前端處理 |
 | --- | --- | --- |
-| `/`、`/#discover` | `/api/stories`、`/api/topics` | 五張焦點酒廠卡、七格主題、專欄分類 |
-| `/stories` | `/api/stories`、`/api/topics` | 依網址的 topic 在已載入的清單篩選 |
-| `/stories/{id}` | `/api/stories/{id}` | 讀取全文與可見商品，再比對酒廠 |
-| `/makers`、`/makers/{id}` | `/api/stories` | 以酒廠 ID 取得所屬商品，再找相關文章 |
-| `/bottles`、`/bottles/{id}` | 無其他 JSON 請求 | 以列表找單筆，依 kind、view、q、sort、page 篩選與分頁 |
+| `/`、`/#discover` | `makers`、`bottles`、`stories`、`topics` | 酒廠卡、七格主題、專欄分類 |
+| `/stories` | `stories`、`topics` | 依網址的 topic 在已載入的清單篩選 |
+| `/stories/{id}` | `stories/{id}`，有公開酒款才讀 `makers/{makerId}` | 酒款已包含在文章回應中。若酒廠查詢失敗，仍顯示文章和酒款，隱藏酒廠名稱與連結 |
+| `/makers` | `makers` | 顯示酒廠列表 |
+| `/makers/{id}` | `makers/{id}`、`bottles`、`stories` | 取單一酒廠，再從公開清單篩選所屬酒款及相關文章 |
+| `/bottles`、`/bottles/{id}` | `makers`、`bottles` | 列表用於搜尋和篩選，詳情也需要清單產生推薦酒款 |
 
-後端另提供酒廠和商品單筆查詢，Vue 現行頁面直接使用列表。圖鑑排序支援 `asc`、`desc`，依酒精濃度排列。網址使用 `view=saved` 表示收藏，`kind` 保留給自訂分類。收藏只存於瀏覽器的 `isle.favorites`。若將來資料量增加，可考慮改用伺服器端分頁和單筆端點。
+互不相依的請求用 `Promise.all` 並行載入，其中一項失敗就顯示整頁錯誤。文章詳情先取得文章才能知道酒廠 ID，因此有關聯酒款時會多等一次往返。後端另提供商品單筆查詢，前台目前仍從清單取出該商品。
+
+圖鑑排序支援 `asc`、`desc`，依酒精濃度排列。網址使用 `view=saved` 表示收藏，`kind` 保留給自訂分類。收藏只存於瀏覽器的 `isle.favorites`。
 
 ## 讀取端點
 
