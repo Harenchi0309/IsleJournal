@@ -35,14 +35,51 @@
 | `/api/stories?topic=1` | topic 為選填整數。回傳已發布且分類啟用的文章，依 publishedUtc、id 由新到舊排列。欄位有 id、title、summary、photo、publishedUtc、topicId、topic、bottleId。 |
 | `/api/stories/{id}` | 同樣檢查發布與分類狀態。增加 body，以 bottle 和 maker 兩個摘要取代 bottleId。 |
 | `/api/bottles` | 商品和所屬酒廠皆上架才列出。優先排列有上傳圖及有瓶身圖的商品。 |
+| `/api/bottles/search` | 相同公開條件。回傳分頁資訊和酒款卡片，支援關鍵字、分類與酒精濃度排序。Vue 目前仍使用原清單。 |
 | `/api/bottles/{id}` | 單一可見商品，包含 makerId、kind、notes、abv、volume、process、nose、palate、finish、pairing 等欄位。容量單位為 mL，abv 為百分數。 |
 | `/api/makers` | 上架酒廠陣列，新增酒廠優先。首頁最多使用前五筆。 |
 | `/api/makers/{id}` | 單一上架酒廠，包含 region、description、heading、history、technique、ingredient 等欄位。 |
 | `/media/{id}` | 仍被公開商品或酒廠使用的上傳圖。回傳 image/jpeg，設定 Cache-Control 為 no-store。 |
 
-商品與酒廠自己的端點也包含 id、name、english、photo、imageId 與 listed。revision 保留在伺服器端。內建圖片由 photo 或商品 label 選取，imageId 有值時優先載入上傳圖。
+原有商品及酒廠陣列與單筆端點也包含 id、name、english、photo、imageId 與 listed。revision 保留在伺服器端。內建圖片由 photo 或商品 label 選取，imageId 有值時優先載入上傳圖。
 
-**回應狀態**　成功為 200，查無符合項目的列表回傳空陣列。單筆資料不存在或不公開時回傳 404。topic 若無法轉為整數，回傳 400。
+**回應狀態**　成功為 200，查無符合項目時，原有列表回傳空陣列，分頁查詢回傳空的 `items`。單筆資料不存在或不公開時回傳 404。topic 若無法轉為整數，回傳 400。
+
+### 商品搜尋與分頁
+
+[`GET /api/bottles/search`](../Data/BottleSearch.cs) 接受以下選填參數。
+
+| 參數 | 用法 |
+| --- | --- |
+| `q` | 去除頭尾空白後做連續字串比對，空白表示不限。依序以空格串接酒名、分類、英文名、簡介、香氣、口感、尾韻、製程、酒廠名、產區。保留 % 和 _ 的字面意義。 |
+| `kind` | 完整比對分類，省略或空字串表示不限。「全部」和「收藏」都視為實際分類名稱。 |
+| `sort` | 留空使用推薦順序，優先有上傳圖，再優先有瓶身圖，最後按 id 升冪。`asc` 與 `desc` 按酒精濃度升冪與降冪，同濃度沿用推薦順序。 |
+| `page` | 從 1 開始，預設 1。 |
+| `pageSize` | 1 到 100，預設 6。 |
+
+非整數或超出範圍的分頁參數、超出 Int32 的跳過筆數、不支援的排序值都回傳 400。查無結果時 `totalPages` 為 0。超過最後一頁時保留請求頁碼及符合條件的總數，回傳空的 `items`。
+
+下例在初始示範資料中搜尋含「桶」的威士忌，檢查[卡片欄位](../Data/BottleListItemDto.cs)及最後一頁。
+
+```sh
+curl -fsSG 'http://127.0.0.1:5186/api/bottles/search' \
+  --data-urlencode 'q=桶' --data-urlencode 'kind=威士忌' \
+  -d 'sort=desc&page=2&pageSize=3'
+```
+
+```json
+{
+  "items": [
+    {
+      "id": 1, "name": "潮汐・初桶", "kind": "威士忌", "abv": 45,
+      "photo": 0, "label": null, "imageId": null, "makerId": 1, "makerName": "潮嶼蒸餾所"
+    }
+  ],
+  "totalCount": 4, "page": 2, "pageSize": 3, "totalPages": 2
+}
+```
+
+SQLite 的內建 `lower()` 只處理 ASCII 大小寫，中文依字面比對。含重音的英文字母仍區分大小寫，與 Vue 原本的 JavaScript 搜尋有差異。
 
 ### 文章詳情的欄位變更
 

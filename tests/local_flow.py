@@ -78,6 +78,19 @@ def server(folder, demo=True, keep_session=False, sql_log=None):
         process.wait(timeout=10)
 
 
+def sql_by_request(log, path):
+    """Exclude startup and background jobs by grouping EF commands by HTTP request."""
+    commands = {}
+    for line in log.read_text().splitlines():
+        event = json.loads(line)
+        if event.get('EventId') != 20101:  # EF Core CommandExecuted
+            continue
+        for scope in event.get('Scopes', []):
+            if scope.get('RequestPath') == path:
+                commands.setdefault(scope['RequestId'], []).append(event['State']['commandText'])
+    return commands
+
+
 def story_detail_flow(folder):
     folder.mkdir()
     (folder / 'wwwroot').symlink_to(ROOT / 'wwwroot', target_is_directory=True)
@@ -110,15 +123,7 @@ def story_detail_flow(folder):
             unlinked = api('stories/3')
             assert unlinked['bottle'] is None and unlinked['maker'] is None
 
-    # Count executed commands by HTTP request, excluding startup and the publication worker.
-    commands = {}
-    for line in log.read_text().splitlines():
-        event = json.loads(line)
-        if event.get('EventId') != 20101:  # EF Core CommandExecuted
-            continue
-        for scope in event.get('Scopes', []):
-            if scope.get('RequestPath') == '/api/stories/3':
-                commands.setdefault(scope['RequestId'], []).append(event['State']['commandText'])
+    commands = sql_by_request(log, '/api/stories/3')
     assert len(commands) == len(cases) + 1, commands
     for statements in commands.values():
         assert len(statements) == 1, statements
@@ -126,6 +131,100 @@ def story_detail_flow(folder):
         assert 'LEFT JOIN' in sql and '"Makers"' in sql and '"Bottles"' in sql
         assert not any(field in sql for field in ('"Revision"', '"Process"', '"Nose"', '"History"'))
     print('PASS: unlinked story and one projected SQL command per article request')
+
+
+def bottle_search_flow(folder):
+    folder.mkdir()
+    (folder / 'wwwroot').symlink_to(ROOT / 'wwwroot', target_is_directory=True)
+    log = folder / 'commands.jsonl'
+    successes = 0
+
+    def search(**params):
+        nonlocal successes
+        result = api('bottles/search?' + urllib.parse.urlencode(params))
+        successes += 1
+        return result
+
+    def ids(**params):
+        return [item['id'] for item in search(**params)['items']]
+
+    with log.open('w') as output, server(folder, demo=False, sql_log=output):
+        legacy = api('bottles')
+        makers = {m['id']: m['name'] for m in api('makers')}
+        fields = ('id', 'name', 'kind', 'abv', 'photo', 'label', 'imageId', 'makerId')
+        cards = [{**{key: b[key] for key in fields}, 'makerName': makers[b['makerId']]}
+                 for b in legacy]
+        assert len(legacy) == 10 and 'process' in legacy[0]
+        assert search() == dict(items=cards[:6], totalCount=10, page=1, pageSize=6, totalPages=2)
+        assert search(page=2)['items'] == cards[6:]
+        assert search(page=3) == dict(items=[], totalCount=10, page=3, pageSize=6, totalPages=2)
+        assert search(q='  ', kind='', sort='', pageSize=100)['items'] == cards
+        assert search(kind='不存在') == dict(items=[], totalCount=0, page=1, pageSize=6, totalPages=0)
+
+        # Include matches outside the first page and fields absent from the card DTO.
+        for term, expected in [
+            ('潮汐', [1]), ('威士忌', [5, 10, 1, 3]), ('  fiRST TidE  ', [1]),
+            ('烤吐司', [3]), ('紫羅蘭', [6]), ('溫潤堅果', [1]), ('薄荷涼感', [4]),
+            ('初填橡木桶', [1]), ('潮嶼蒸餾所', [1, 3]), ('茶園坡地', [2, 4]),
+            ('初桶 威士忌', [1]), ('焦糖布丁', []), ('%', [7]), ('_', [])
+        ]:
+            assert ids(q=term) == expected, term
+        assert ids(q='桶', kind='琴酒') == []
+        assert ids(kind='威士') == []
+        assert search(q='桶', kind='威士忌', sort='desc', page=2, pageSize=3) == dict(
+            items=[next(c for c in cards if c['id'] == 1)], totalCount=4, page=2, pageSize=3, totalPages=2)
+
+        # Python's stable sort mirrors the existing UI when alcohol levels tie.
+        for sort in ('asc', 'desc'):
+            expected = sorted(cards, key=lambda b: b['abv'], reverse=sort == 'desc')
+            actual = [item for page in range(1, 11)
+                      for item in search(sort=sort, page=page, pageSize=1)['items']]
+            assert actual == expected, sort
+
+        with closing(sqlite3.connect(folder / 'App_Data/journal.db')) as db:
+            with db:
+                db.execute("UPDATE Bottles SET Kind = '收藏', Process = ? WHERE Id = 1", ("Oak &+#_%'",))
+                db.execute("UPDATE Bottles SET Kind = '全部' WHERE Id = 2")
+                db.execute("UPDATE Bottles SET Abv = 40, Label = NULL, ImageId = NULL")
+                db.execute("UPDATE Bottles SET Label = 1 WHERE Id = 9")
+                db.execute("UPDATE Bottles SET ImageId = 'test-image' WHERE Id = 10")
+            assert ids(kind='收藏', q="&+#_%'") == [1] and ids(kind='全部') == [2]
+            for sort in ('', 'asc', 'desc'):
+                assert ids(sort=sort, pageSize=3) == [10, 9, 1]
+                assert ids(sort=sort, pageSize=3, page=2) == [2, 3, 4]
+            for maker_up, bottle_up in [(1, 1), (1, 0), (0, 0), (0, 1), (1, 1)]:
+                with db:
+                    db.execute('UPDATE Makers SET Listed = ? WHERE Id = 1', (maker_up,))
+                    db.execute('UPDATE Bottles SET Listed = ? WHERE Id = 1', (bottle_up,))
+                result = search(q='潮汐')
+                visible = bool(maker_up and bottle_up)
+                assert result['totalCount'] == result['totalPages'] == int(visible)
+                assert [b['id'] for b in result['items']] == ([1] if visible else [])
+                assert any(b['id'] == 1 for b in api('bottles')) == visible
+
+        invalid = ['page=0', 'page=-1', 'page=x', 'pageSize=0', 'pageSize=-1', 'pageSize=101',
+                   'pageSize=1.5', 'sort=invalid', 'page=2147483648', 'page=2147483647&pageSize=100']
+        for params in invalid:
+            request('/api/bottles/search?' + params, status=400)
+        print(f'PASS: bottle search {successes} valid, {len(invalid)} invalid, DTO, filters, ties and visibility')
+
+    verify_bottle_sql(sql_by_request(log, '/api/bottles/search'), successes)
+
+
+def verify_bottle_sql(commands, successes):
+    assert len(commands) == successes, len(commands)
+    for count, page in commands.values():
+        assert 'COUNT(*)' in count and 'LIMIT' not in count and 'ORDER BY' not in count
+        assert 'ORDER BY' in page and 'LIMIT' in page and 'OFFSET' in page
+        for sql in (count, page):
+            assert sql.count('"Makers"') == 1 and 'INNER JOIN' in sql
+        projection = page.split('FROM', 1)[0]
+        assert projection.count(',') == 8 and '"Process"' not in projection
+        assert ('instr(' in count) == ('instr(' in page)
+    assert any('instr(' in count and '"Process"' in page and '"Region"' in page
+               and '"Kind" = @' in page and 'lower(@' in page and '"Abv" DESC' in page
+               for count, page in commands.values())
+    print('PASS: 2 SQL commands per successful search, filtered count and paged 9-column projection')
 
 
 def editor_flow():
@@ -307,6 +406,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
         story_detail_flow(folder / 'story-detail')
+        bottle_search_flow(folder / 'bottle-search')
         fresh = folder/'fresh'
         fresh.mkdir()
         (fresh/'wwwroot').symlink_to(ROOT/'wwwroot',target_is_directory=True)

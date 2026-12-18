@@ -90,6 +90,7 @@ api.MapGet("/stories/{id:int}", async (Journal db, int id, CancellationToken ct)
     return story is null ? Results.NotFound() : Results.Ok(story);
 });
 api.MapGet("/bottles", (Journal db) => db.PublicBottles.OrderByDescending(b => b.ImageId != null).ThenByDescending(b => b.Label != null).ThenBy(b => b.Id).ToListAsync());
+api.MapGet("/bottles/search", BottleSearch.GetPage);
 api.MapGet("/makers", (Journal db) => db.PublicMakers.OrderByDescending(m => m.Id > 7 ? m.Id : 0).ThenByDescending(m => m.Id >= 3).ThenBy(m => m.Id).ToListAsync());
 
 api.MapGet("/bottles/{id:int}", async (Journal db, int id) =>

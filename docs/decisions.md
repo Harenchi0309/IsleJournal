@@ -1,6 +1,6 @@
 # 嶼釀的技術決策
 
-第七階段回顧。這份紀錄由 AI 協助整理，將現有程式和共同討論的方案分開。下列理由包含開發者在複習時提出的判斷，無法據此推定最初的實作過程。
+這份紀錄從第七階段開始，由 AI 協助整理，將現有程式和共同討論的方案分開。下列理由包含開發者在複習時提出的判斷，無法據此推定最初的實作過程。
 
 ## 01　酒廠下架時保留商品狀態｜已實作
 
@@ -8,30 +8,29 @@
 
 代價是公開查詢都要考慮酒廠狀態。實際效能要看查詢計畫和資料量。驗證時除了列表，也要檢查單筆 API、文章關聯與[圖片存取](../Program.cs)。
 
-## 02　列表和詳情分開回傳｜提案
+## 02　列表和詳情分開回傳｜第 10.1 階段完成列表 DTO
 
-目前 [API](../Program.cs) 直接回傳酒款實體，`Revision` 已有 `JsonIgnore`。建議在 `ToListAsync()` 前用 `Select` 明列公開欄位，避免新增內部欄位時意外公開。
+原有的清單和詳情直接回傳酒款實體，`Revision` 已有 `JsonIgnore`。最初討論的列表還保留了英文名、簡介和容量。對照 [BottleCard.vue](../Client/src/BottleCard.vue) 及 [BottleImage.vue](../Client/src/BottleImage.vue) 後，這三個欄位都不必交給卡片，反而需要酒廠名稱。
 
-- 列表暫定保留 `Id、Name、English、Kind、Notes、Photo、Label、MakerId、ImageId、Abv、Volume`。
-- 詳情另含 `Process、Nose、Palate、Finish、Pairing`。兩者都不需要 `Listed` 和 `Revision`。
+新搜尋端點用 `Select` 投影成 [BottleListItemDto](../Data/BottleListItemDto.cs)。清楚列出 9 個欄位，避免酒款模型日後新增的欄位自動出現在搜尋回應。舊清單和單筆端點仍保留原格式，尚未套用這個限制。
 
-這會增加兩種回傳格式的維護成本。先完成搜尋遷移，再縮減列表，避免製程或風味關鍵字失效。
+## 03　先搜尋再分頁｜第 10.2 階段完成後端
 
-## 03　先搜尋再分頁｜提案
+[Catalog.vue](../Client/src/Catalog.vue) 目前在瀏覽器搜尋整份清單。若直接改成只搜當頁，會漏掉其他頁的命中結果。[後端查詢](../Data/BottleSearch.cs) 先將分類和關鍵字條件加到 `IQueryable`，再計數和取頁。實測「初填橡木桶」只出現在原本第 2 頁酒款的製程，搜尋後第 1 頁就能看到它，回應不需要包含製程。
 
-[Catalog.vue](../Client/src/Catalog.vue) 現在搜尋整份清單，涵蓋酒款、製程、風味、酒廠名稱和產區。只搜尋當頁會漏掉其他頁的命中結果。
+實測 SQLite 能用 `cuvée` 找到 `Cuvée Rouge`，用 `CUVÉE` 則找不到。內建 `lower()` 只轉換 ASCII 大小寫。接 Vue 前要決定是否要支援更完整的大小寫比對。串接十個欄位做子字串搜尋也可能需要掃描大量資料，目前沒有大資料量的效能結論。
 
-建議後端在公開資料上先篩選。代價是輸入時可能連續發送請求，前台要避免舊回應蓋掉新結果。用只出現在第二頁酒款製程裡的字測試，搜尋後第一頁應能找到它。
+## 04　頁碼分頁與穩定排序｜第 10.2 階段完成後端
 
-## 04　頁碼分頁與穩定排序｜提案
+每頁預設 6 筆，上限 100 筆。篩選後先執行 `CountAsync()`，再排序、`Skip`、`Take`、`Select`，最後執行 `ToListAsync()`。酒精濃度相同時沿用推薦順序，最後用唯一的 `Id` 打破平手。這樣能保留圖鑑原本的同分排序，也能在資料不變時穩定翻頁。
 
-前台目前每頁 6 筆。後端方案先對篩選後的查詢執行 `CountAsync()`，再依指定欄位排序，以唯一的 `Id` 打破平手，最後 `Skip((page - 1) * pageSize).Take(pageSize)`。限制 `page >= 1`、`1 <= pageSize <= 100`。
+[整合測試](../tests/local_flow.py) 依 HTTP 請求分組檢查 EF Core 實際執行的 SQL。每次成功請求有一條計數和一條取頁查詢，後者包含 `ORDER BY`、`LIMIT` 和 `OFFSET`。兩次讀取之間若有人更改上架狀態，筆數和內容仍可能短暫不一致。頁碼方便跳頁，深頁則要跳過較多資料。
 
-回傳 `items、totalCount、page、pageSize、totalPages`。例如 25 筆每頁 12 筆，第 3 頁應有 1 筆。頁碼方便跳頁，但深頁成本較高，跨請求有增刪時仍可能重複或漏項。
+## 05　保留舊 API，分批遷移｜已新增搜尋端點，Vue 尚未切換
 
-## 05　保留舊 API，分批遷移｜已選方案 B，尚未實作
+開發者選擇逐步遷移，也提醒兩個 API 可能出現不同的公開條件。初版查詢從 `PublicBottles` 再串接酒廠，實際 SQL 對酒廠同時用了 `EXISTS` 和 `INNER JOIN`。因此改用 [PublicCatalog](../Data/Journal.cs) 一次關聯上架酒款與上架酒廠。酒款必須有所屬的公開酒廠才可顯示，符合 `INNER JOIN` 的語意。
 
-[App.vue](../Client/src/App.vue) 目前依賴 `GET /api/bottles` 回傳陣列。暫定新增 `GET /api/bottles/search`，先讓圖鑑改用分頁結果。兩個入口共用 `PublicBottles`，降低公開條件不一致的風險。
+`PublicBottles` 從同一個查詢取出酒款供舊端點使用。`GET /api/bottles/search` 還需要酒廠名稱與產區，直接使用 `PublicCatalog`。實測兩者在四種上下架組合下的可見性一致。
 
 代價是暫時維護兩種格式。逐一確認首頁、酒廠頁和推薦酒款的資料來源。驗收時在 Network 確認進圖鑑不會同時抓全量和分頁資料，再評估移除舊入口。
 

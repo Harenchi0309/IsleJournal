@@ -63,12 +63,22 @@ public record Bottle(int Id, string Name, string Kind, string Notes, int Photo, 
 
 public record CatalogImage(string Id, byte[] Bytes);
 
+internal sealed class BottleWithMaker
+{
+    public required Bottle Bottle { get; init; }
+    public required Maker Maker { get; init; }
+}
+
 public class Journal(DbContextOptions<Journal> options) : DbContext(options)
 {
     public DbSet<CatalogImage> Images => Set<CatalogImage>();
     public IQueryable<Maker> PublicMakers => Makers.AsNoTracking().Where(m => m.Listed);
-    public IQueryable<Bottle> PublicBottles => Bottles.AsNoTracking()
-        .Where(b => b.Listed && Makers.Any(m => m.Id == b.MakerId && m.Listed));
+    internal IQueryable<BottleWithMaker> PublicCatalog =>
+        from b in Bottles.AsNoTracking()
+        join m in PublicMakers on b.MakerId equals m.Id
+        where b.Listed
+        select new BottleWithMaker { Bottle = b, Maker = m };
+    public IQueryable<Bottle> PublicBottles => PublicCatalog.Select(x => x.Bottle);
 
     public DbSet<Story> Stories => Set<Story>();
     public DbSet<Topic> Topics => Set<Topic>();
