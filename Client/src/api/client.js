@@ -6,10 +6,23 @@ export class ApiError extends Error {
   }
 }
 
-export async function getJson(path, { signal } = {}) {
+export function getJson(path, { signal } = {}) {
+  return requestJson(path, { signal })
+}
+
+export function postJson(path, data, { signal } = {}) {
+  return requestJson(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+    signal
+  })
+}
+
+async function requestJson(path, options) {
   let response
   try {
-    response = await fetch('/api/' + path, { signal })
+    response = await fetch('/api/' + path, options)
   } catch (cause) {
     throw new ApiError('無法連線，請檢查網路後再試。', { cause })
   }

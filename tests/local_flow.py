@@ -275,6 +275,62 @@ def bottle_kinds_flow(folder):
     print(f'PASS: {requests} kind requests, public visibility, distinct names, ordering, one SQL each')
 
 
+def bottle_ids_flow(folder):
+    folder.mkdir()
+    (folder / 'wwwroot').symlink_to(ROOT / 'wwwroot', target_is_directory=True)
+    log = folder / 'commands.jsonl'
+    path = '/api/bottles/by-ids'
+    queries = 0
+
+    def lookup(payload, status=200):
+        nonlocal queries
+        req = urllib.request.Request(BASE + path, data=json.dumps(payload).encode(),
+                                     headers={'Content-Type': 'application/json'})
+        try:
+            with agent.open(req, timeout=8) as response:
+                assert response.status == status, payload
+                if payload['ids']:
+                    queries += 1
+                return json.load(response)
+        except urllib.error.HTTPError as error:
+            assert error.code == status, (payload, error.code, status)
+
+    with log.open('w') as output, server(folder, demo=False, sql_log=output):
+        cards = {b['id']: b for b in api('bottles/search?pageSize=100')['items']}
+        assert lookup({'ids': [5, 1, 5, 9999]}) == [cards[1], cards[5]]
+        assert lookup({'ids': [9999]}) == []
+        assert lookup({'ids': [1, 5], 'q': ' 初填橡木桶 '}) == [cards[1]]
+        assert lookup({'ids': [1, 5], 'q': '宜蘭'}) == [cards[5]]
+        assert lookup({'ids': [5], 'q': '初填橡木桶'}) == []
+        assert lookup({'ids': list(range(1, 101))}) == [cards[i] for i in sorted(cards)]
+        assert lookup({'ids': [5] * 100}) == [cards[5]]
+        assert lookup({'ids': []}) == []
+        invalid = [{}, {'ids': None}, {'ids': '5'}, {'ids': [True]}, {'ids': ['5']},
+                   {'ids': [1, 0]}, {'ids': [-1]}, {'ids': [1.5]}, {'ids': [2147483648]},
+                   {'ids': [1] * 101}, {'ids': list(range(1, 102))}, {'ids': [1], 'q': []}]
+        for payload in invalid:
+            lookup(payload, status=400)
+        with closing(sqlite3.connect(folder / 'App_Data/journal.db')) as db:
+            for maker_up, bottle_up in [(1, 1), (1, 0), (0, 0), (0, 1), (1, 1)]:
+                with db:
+                    db.execute('UPDATE Makers SET Listed = ? WHERE Id = 3', (maker_up,))
+                    db.execute('UPDATE Bottles SET Listed = ? WHERE Id = 5', (bottle_up,))
+                expected = [cards[1], cards[5]] if maker_up and bottle_up else [cards[1]]
+                assert lookup({'ids': [5, 1, 5]}) == expected
+
+    commands = sql_by_request(log, path)
+    assert len(commands) == queries, len(commands)
+    for statements in commands.values():
+        assert len(statements) == 1, statements
+        sql = statements[0]
+        assert 'INNER JOIN' in sql and sql.count('"Listed"') == 2, sql
+        assert sql.split('FROM', 1)[0].count(',') == 8, sql
+        assert 'ORDER BY' in sql and 'COUNT(' not in sql and 'LIMIT' not in sql
+    assert any(' IN (' in sql and '@' in sql and '9999' not in sql for sql, in commands.values())
+    assert any('instr(' in sql and '"Process"' in sql for sql, in commands.values())
+    print(f'PASS: by-ids {queries} single-query batches, 1 empty and {len(invalid)} invalid without SQL')
+
+
 def editor_flow():
     assert len(api('bottles')) == 10 and len(api('makers')) == 7
     assert api('bottles/5')['volume']==700 and api('makers/3')['english']=='MIST RIDGE'
@@ -456,6 +512,7 @@ def main():
         story_detail_flow(folder / 'story-detail')
         bottle_search_flow(folder / 'bottle-search')
         bottle_kinds_flow(folder / 'bottle-kinds')
+        bottle_ids_flow(folder / 'bottle-ids')
         fresh = folder/'fresh'
         fresh.mkdir()
         (fresh/'wwwroot').symlink_to(ROOT/'wwwroot',target_is_directory=True)

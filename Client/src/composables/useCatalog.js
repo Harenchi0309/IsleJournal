@@ -39,7 +39,11 @@ export function useCatalog() {
   const result = ref(null)
   const failed = ref(false)
   const retry = ref(0)
-  const searchFavorites = createFavoriteSearch()
+  let searchFavorites = createFavoriteSearch()
+  // 每次離開收藏就釋放結果，下次進入重新檢查公開狀態。
+  watch(kind, (_, previous) => {
+    if (previous === favorites) searchFavorites = createFavoriteSearch()
+  })
 
   const kindController = new AbortController()
   onScopeDispose(() => kindController.abort())

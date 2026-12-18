@@ -2,7 +2,7 @@
 
 [作品首頁](../README.md) · [架構與 ER 圖](architecture.md)
 
-預設服務位址為 `http://127.0.0.1:5186`。公開 JSON 端點均使用 GET，資料採 camelCase。單筆資料使用整數 ID，圖片使用字串 ID。路由及回應可查閱 [Program.cs](../Program.cs)。
+預設服務位址為 `http://127.0.0.1:5186`。公開 JSON 查詢使用 GET，依 ID 批次查詢酒款使用 POST。資料採 camelCase。單筆資料使用整數 ID，圖片使用字串 ID。路由及回應可查閱 [Program.cs](../Program.cs)。
 
 ## Vue 實際呼叫
 
@@ -18,7 +18,7 @@
 | `/makers` | `makers` | 顯示酒廠列表 |
 | `/makers/{id}` | `makers/{id}`、`bottles`、`stories` | 取單一酒廠，再從公開清單篩選所屬酒款及相關文章 |
 | `/bottles` | `bottles/search`、`bottles/kinds` | 圖鑑同時載入當頁與分類。搜尋、排序和翻頁只重查當頁 |
-| `/bottles?view=saved` | `bottles/kinds`，有收藏 ID 時另讀 `makers`、`bottles` | 在已讀取的公開資料中篩選收藏，保留未公開酒款的 ID |
+| `/bottles?view=saved` | `bottles/kinds`，有有效收藏 ID 時另送 `POST bottles/by-ids` | 去重後每批最多 100 筆，合併全部卡片再排序、分頁 |
 | `/bottles/{id}` | `makers`、`bottles` | 詳情仍需清單產生推薦酒款 |
 
 首頁的必要資料是酒廠、酒款和文章，由 `Promise.all` 一起等待。`/stories` 只需等文章清單。兩頁都同步啟動分類請求，分類延遲或失敗時仍可瀏覽全部文章，按「重新載入分類」只重送 `GET /api/topics`。重試成功後重新套用網址的 `topic`。若文章清單本身載入失敗，兩頁都會顯示整頁錯誤提示。
@@ -29,7 +29,7 @@
 
 [圖鑑查詢](../Client/src/composables/useCatalog.js) 從網址讀取 `kind`、`q`、`sort`、`page`，每頁 6 筆。輸入關鍵字後等 300 毫秒再搜尋，清空、換分類和排序都立即回到第一頁。頁碼超過最後一頁時會修正網址並查詢最後一頁。其他參數和錨點會保留。
 
-分類暫時失敗時仍以網址指定的分類搜尋。分類重試成功後才判斷分類是否失效。搜尋失敗時可單獨重試，沒有符合條件的酒款時顯示空結果。網址使用 `view=saved` 表示收藏，`kind` 保留給實際分類。收藏只存於瀏覽器的 `isle.favorites`。
+分類暫時失敗時仍以網址指定的分類搜尋。分類重試成功後才判斷分類是否失效。搜尋失敗時可單獨重試，沒有符合條件的酒款時顯示空結果。網址使用 `view=saved` 表示收藏，`kind` 保留給實際分類。收藏紀錄儲存在瀏覽器的 `isle.favorites`，開啟收藏時將 ID 傳給本站查詢。
 
 ## 讀取端點
 
@@ -94,7 +94,21 @@ curl -fsSG 'http://127.0.0.1:5186/api/bottles/search' \
 }
 ```
 
-SQLite 的內建 `lower()` 只處理 ASCII 大小寫，中文依字面比對。含重音的英文字母仍區分大小寫，與收藏頁暫用的 JavaScript 搜尋有差異。
+一般圖鑑和收藏共用 SQLite 的搜尋條件。內建 `lower()` 只處理 ASCII 大小寫，中文依字面比對，含重音的字母仍區分大小寫。
+
+### 依 ID 批次查詢酒款
+
+[`POST /api/bottles/by-ids`](../Data/BottleSearch.cs) 接受 `application/json`，只讀取公開資料，不會在伺服器建立收藏紀錄。以下範例使用初始示範資料。
+
+```sh
+curl -fsS 'http://127.0.0.1:5186/api/bottles/by-ids' \
+  -H 'Content-Type: application/json' \
+  -d '{"ids":[5,1,5,9999],"q":"初填橡木桶"}'
+```
+
+- `ids` 必填。每批原始陣列最多 100 個正整數，最大值為 2,147,483,647。缺少陣列、含無效 ID 或超過上限都回傳 400。空陣列回傳 200 和 `[]`，不執行 SQL。
+- `q` 選填，沿用圖鑑的關鍵字比對。重複 ID 只查一次，酒款或所屬酒廠下架、找不到或不符合搜尋的 ID 都略過。範例只會取得 ID 1 的卡片。
+- 回傳按 ID 升冪排列的卡片陣列，每筆與搜尋端點的 `items` 元素相同。[Vue](../Client/src/favorites.js) 依序請求各批，等全部成功後才套用圖鑑排序並分頁。任一批失敗時顯示重試，重試從第一批開始。
 
 ### 文章詳情的欄位變更
 

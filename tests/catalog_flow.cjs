@@ -109,7 +109,18 @@ async function checkCatalog(page, requests, origin) {
   await page.goto('/bottles/1')
   await page.locator('.star').click()
   await button('已收藏').waitFor()
-  await page.evaluate(() => localStorage.setItem('isle.favorites', '[1,5,9999]'))
+  const batches = []
+  function recordBatch(request) {
+    if (request.url() === origin + '/api/bottles/by-ids') {
+      batches.push({ method: request.method(), ...request.postDataJSON() })
+    }
+  }
+  page.on('request', recordBatch)
+  const store = ids => page.evaluate(values =>
+    localStorage.setItem('isle.favorites', JSON.stringify(values)), ids)
+  const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('isle.favorites')))
+  const mixed = [1, 5, 9999, 5, 0, -1, 1.5, '5', null, 2147483648]
+  await store(mixed)
   start = requests.length
   await page.goto('/bottles?view=saved')
   await verify([5, 1])
@@ -117,14 +128,74 @@ async function checkCatalog(page, requests, origin) {
   await verify([1, 5])
   await input.fill('初填橡木桶')
   await verify([1])
-  assert.deepEqual(calls(start).sort(), ['bottles', 'bottles/kinds', 'makers'])
-  assert.equal(await page.evaluate(() => localStorage.getItem('isle.favorites')), '[1,5,9999]')
+  assert.deepEqual(calls(start).sort(), ['bottles/by-ids', 'bottles/by-ids', 'bottles/kinds'])
+  assert.deepEqual(batches, [
+    { method: 'POST', ids: [1, 5, 9999], q: '' },
+    { method: 'POST', ids: [1, 5, 9999], q: '初填橡木桶' }
+  ])
+  assert.deepEqual(await stored(), mixed)
   await page.evaluate(() => localStorage.removeItem('isle.favorites'))
   start = requests.length
   await page.reload()
   await page.getByText('目前沒有符合條件的酒款。').waitFor()
   assert.deepEqual(calls(start), ['bottles/kinds'])
-  console.log('PASS: saved bottles across pages, hidden IDs, lazy legacy fetch and empty favorites')
+  console.log('PASS: saved IDs cleaned in memory, process search, no full catalog or empty POST')
+
+  // Spread the ten public bottles across three batches, with a tie across batch boundaries.
+  const ids = Array.from({ length: 300 }, (_, i) => 1000 + i)
+  ids.splice(0, 3, 1, 2, 3)
+  ids.splice(100, 3, 4, 5, 6)
+  ids.splice(200, 4, 7, 8, 9, 10)
+  const raw = [...ids, 1, 5, 10]
+  await store(raw)
+  batches.length = 0
+  start = requests.length
+  await page.goto('/bottles?view=saved')
+  await verify([5, 6, 7, 8, 9, 10])
+  await button('2').click()
+  await verify([1, 2, 3, 4])
+  await sort.selectOption('desc')
+  await verify([10, 3, 5, 1, 9, 2])
+  await button('2').click()
+  await verify([4, 7, 6, 8])
+  assert.deepEqual(batches.map(b => b.ids.length), [100, 100, 100])
+  assert.deepEqual(batches.flatMap(b => b.ids), ids)
+  assert.deepEqual(calls(start).sort(), ['bottles/by-ids', 'bottles/by-ids', 'bottles/by-ids', 'bottles/kinds'])
+  assert.deepEqual(await stored(), raw)
+  console.log('PASS: 303 stored / 300 unique / 3 POSTs, global sort and paging without re-fetch')
+
+  // A failed second batch must not publish or cache a partial result.
+  await store([...ids.slice(0, 100), 10])
+  let attempt = 0
+  await page.route('**/api/bottles/by-ids', route =>
+    ++attempt === 2 ? route.fulfill({ status: 500 }) : route.continue(), { times: 2 })
+  batches.length = 0
+  await page.goto('/bottles?view=saved')
+  await button('重新載入酒款').waitFor()
+  assert.equal(await cards.count(), 0)
+  assert.equal(await page.getByText('目前沒有符合條件的酒款。').count(), 0)
+  await button('重新載入酒款').click()
+  await verify([10, 1, 2, 3])
+  assert.deepEqual(batches.map(b => b.ids.length), [100, 1, 100, 1])
+  assert.deepEqual(await stored(), [...ids.slice(0, 100), 10])
+  await button('全部').click()
+  await verify([5, 6, 7, 8, 9, 10])
+  await button('收藏').click()
+  await verify([10, 1, 2, 3])
+  assert.equal(batches.length, 6)
+  console.log('PASS: failed second batch, retry from scratch, reload after leaving saved view')
+
+  // A 200 response containing an incomplete card must not poison the retry cache.
+  await store([5])
+  await page.route('**/api/bottles/by-ids', route => route.fulfill({ json: [{ id: 5 }] }), { times: 1 })
+  batches.length = 0
+  await page.goto('/bottles?view=saved')
+  await button('重新載入酒款').click()
+  await verify([5])
+  assert.equal(batches.length, 2)
+  page.off('request', recordBatch)
+  await page.evaluate(() => localStorage.removeItem('isle.favorites'))
+  console.log('PASS: malformed favorite card discarded before caching, retry succeeds')
 }
 
 async function checkRace(page, input) {

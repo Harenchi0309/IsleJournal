@@ -1,9 +1,28 @@
 using Microsoft.EntityFrameworkCore;
+using System.Text.Json.Serialization;
 
 namespace IsleJournal.Data;
 
+internal sealed record BottleIdsRequest(
+    [property: JsonNumberHandling(JsonNumberHandling.Strict)] int[]? Ids, string? Q);
+
 internal static class BottleSearch
 {
+    public static async Task<IResult> ByIds(Journal db, BottleIdsRequest request, CancellationToken ct)
+    {
+        // 先限制原始數量，避免重複 ID 繞過每批上限。
+        var ids = request.Ids;
+        if (ids is null || ids.Length > 100 || ids.Any(id => id <= 0))
+            return Results.BadRequest(new { error = "每批請提供最多 100 個正整數商品 ID。" });
+        if (ids.Length == 0) return Results.Ok(Array.Empty<BottleListItemDto>());
+
+        var uniqueIds = ids.Distinct().ToArray();
+        var query = db.PublicCatalog.Where(x => uniqueIds.Contains(x.Bottle.Id));
+        var items = await Cards(Matching(query, request.Q).OrderBy(x => x.Bottle.Id))
+            .ToListAsync(ct);
+        return Results.Ok(items);
+    }
+
     public static async Task<IResult> GetPage(
         Journal db, CancellationToken ct, string? q, string? kind, string? sort,
         int page = 1, int pageSize = 6)
@@ -17,22 +36,10 @@ internal static class BottleSearch
         if (offset > int.MaxValue)
             return Results.BadRequest(new { error = "頁碼超出可查詢範圍。" });
 
-        var query = db.PublicCatalog;
+        var query = Matching(db.PublicCatalog, q);
 
         if (!string.IsNullOrEmpty(kind))
             query = query.Where(x => x.Bottle.Kind == kind);
-
-        var term = q?.Trim();
-        if (!string.IsNullOrEmpty(term))
-        {
-            // 與圖鑑相同，欄位間保留一個空格，允許跨欄位搜尋。
-            // EF.Parameter 讓 SQLite 對欄位和搜尋詞都執行 lower()，避免兩邊使用不同的大小寫規則。
-            query = query.Where(x =>
-                (x.Bottle.Name + " " + x.Bottle.Kind + " " + x.Bottle.English + " " +
-                 x.Bottle.Notes + " " + x.Bottle.Nose + " " + x.Bottle.Palate + " " +
-                 x.Bottle.Finish + " " + x.Bottle.Process + " " + x.Maker.Name + " " +
-                 x.Maker.Region).ToLower().Contains(EF.Parameter(term).ToLower()));
-        }
 
         var totalCount = await query.CountAsync(ct);
         var totalPages = (int)Math.Ceiling((double)totalCount / pageSize);
@@ -48,16 +55,31 @@ internal static class BottleSearch
             ? query.OrderByDescending(x => x.Bottle.ImageId != null)
             : byAbv.ThenByDescending(x => x.Bottle.ImageId != null);
 
-        var items = await ordered
+        var pageQuery = ordered
             .ThenByDescending(x => x.Bottle.Label != null)
             .ThenBy(x => x.Bottle.Id)
             .Skip((int)offset)
-            .Take(pageSize)
-            .Select(x => new BottleListItemDto(
-                x.Bottle.Id, x.Bottle.Name, x.Bottle.Kind, x.Bottle.Abv, x.Bottle.Photo,
-                x.Bottle.Label, x.Bottle.ImageId, x.Bottle.MakerId, x.Maker.Name))
-            .ToListAsync(ct);
+            .Take(pageSize);
+        var items = await Cards(pageQuery).ToListAsync(ct);
 
         return Results.Ok(new BottlePageDto(items, totalCount, page, pageSize, totalPages));
     }
+
+    private static IQueryable<BottleWithMaker> Matching(IQueryable<BottleWithMaker> query, string? q)
+    {
+        var term = q?.Trim();
+        if (string.IsNullOrEmpty(term)) return query;
+
+        // 欄位間保留一個空格，允許跨欄位搜尋。兩邊都用 SQLite 的 lower()。
+        return query.Where(x =>
+            (x.Bottle.Name + " " + x.Bottle.Kind + " " + x.Bottle.English + " " +
+             x.Bottle.Notes + " " + x.Bottle.Nose + " " + x.Bottle.Palate + " " +
+             x.Bottle.Finish + " " + x.Bottle.Process + " " + x.Maker.Name + " " +
+             x.Maker.Region).ToLower().Contains(EF.Parameter(term).ToLower()));
+    }
+
+    private static IQueryable<BottleListItemDto> Cards(IQueryable<BottleWithMaker> query) =>
+        query.Select(x => new BottleListItemDto(
+            x.Bottle.Id, x.Bottle.Name, x.Bottle.Kind, x.Bottle.Abv, x.Bottle.Photo,
+            x.Bottle.Label, x.Bottle.ImageId, x.Bottle.MakerId, x.Maker.Name));
 }

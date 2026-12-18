@@ -15,6 +15,7 @@ flowchart LR
     subgraph Host["ASP.NET Core 10"]
         Assets["靜態資源"] --> Vue
         Vue -->|GET| Read["JSON 與公開圖片"]
+        Vue -->|POST 收藏 ID 查詢| Read
         MVC -->|表單| Auth["Cookie、角色與防偽驗證"]
         Auth --> Desk["文章與分類控制器"]
         Auth --> Catalog["商品與酒廠控制器"]
