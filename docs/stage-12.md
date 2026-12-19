@@ -38,3 +38,24 @@ RETURNING 1;
 有檢查時，B 預期更新一筆，實際更新零筆。網站的 Persist 會捕捉這個例外並提示重新開啟。沒有檢查時，B 只改內文的 SQL 只更新 Body 和 Revision，保留 A 的標題。兩人都從 3 算出 4，兩次成功儲存後版本仍停在 4。因此單看最終版本不足以判斷是否發生覆蓋。
 
 先依 README 完成 .NET 10 建置，讓 NuGet 套件留在本機快取，再從專案根目錄執行 `python3 -B tests/story_concurrency.py`。腳本只在暫存測試中輸出合成資料的參數值。
+
+## 12.3　兩個排程服務同時發布同一篇文章
+
+AI 在暫存目錄編譯現有 [Publisher 與 PublishDue](../Data/Journal.cs)，同一程序內啟動兩個 Publisher，分別使用獨立的 DbContext 和 SQLite 連線。每輪只有一篇新文章到期，另有一篇未到期的對照文章。測試在兩個 UPDATE 即將執行時用 Barrier 同步放行。兩個測試時鐘刻意相差一秒，以便確認最後的發布時間屬於哪一方。
+
+以下是攔截到的實際 SQL。Stage 的 1 表示 Scheduled，@p 為 2，表示 Published。各服務的 @p2 與 @now 都來自自己的同一次讀時。
+
+```sql
+UPDATE "Stories" AS "s"
+SET "Stage" = @p,
+    "PublishedUtc" = @p2,
+    "DueUtc" = NULL,
+    "Revision" = "s"."Revision" + 1
+WHERE "s"."Stage" = 1 AND "s"."DueUtc" <= @now
+```
+
+最後一次執行共 10 輪。A 更新成功 7 次，B 成功 3 次，先後順序會變。每輪兩方的受影響筆數都是 1 和 0，沒有例外。第 1 輪 A 更新 1 筆，B 更新 0 筆，發布時間為 2026-01-01 12:00:00 UTC。第 6 輪 B 先成功，時間為 12:00:01 UTC。重新查詢確認每篇到期文章均為 Published、DueUtc 為 NULL、Revision 從 3 增至 4。每輪追加一次發布檢查都更新 0 筆。未到期文章維持 Scheduled 和版本 3。
+
+與 12.2 的 SaveChangesAsync 不同，ExecuteUpdateAsync 直接執行條件更新。第一個寫入將狀態改為 Published，第二個更新便找不到符合 Scheduled 的資料。此處靠狀態和到期條件防止重複發布，Revision 遞增則讓先前開啟的編輯表單過期。測試只驗證單一 SQLite 資料庫的狀態轉換，沒有涵蓋寄信等外部操作。
+
+完成 .NET 10 建置後可從根目錄執行 `python3 -B tests/publisher_concurrency.py` 重跑[雙排程實驗](../tests/publisher_concurrency.py)。
