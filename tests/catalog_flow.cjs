@@ -106,6 +106,30 @@ async function checkCatalog(page, requests, origin) {
   assert.equal(await button('重新載入分類').count(), 0)
   console.log('PASS: independent kind and search retries, invalid kind recovery, empty states')
 
+  async function checkInvalidAbv(saved, value) {
+    const endpoint = saved ? 'bottles/by-ids' : 'bottles/search'
+    await page.route('**/api/' + endpoint, async route => {
+      const data = await (await route.fetch()).json()
+      const card = saved ? data[0] : data.items[0]
+      if (value === undefined) delete card.abv
+      else card.abv = value
+      await route.fulfill({ json: data })
+    }, { times: 1 })
+    await page.goto(saved ? '/bottles?view=saved' : '/bottles')
+    const retry = button('重新載入酒款')
+    await retry.or(cards.first()).first().waitFor()
+    assert.equal(await cards.count(), 0, endpoint + ' accepted abv=' + String(value))
+    await page.getByText('酒款載入失敗，請稍後再試。').waitFor()
+    await button('威士忌').waitFor()
+    const beforeRetry = requests.length
+    await retry.click()
+    await verify(saved ? [5] : [5, 6, 7, 8, 9, 10])
+    assert.match(await cards.first().locator('small').textContent(), /46%$/)
+    assert.deepEqual(calls(beforeRetry), [endpoint])
+  }
+  for (const value of [undefined, '46', null, -1, 101]) await checkInvalidAbv(false, value)
+  console.log('PASS: missing, nonnumeric and out-of-range abv rejected, search retry restores 46%')
+
   await page.goto('/bottles/1')
   await page.locator('.star').click()
   await button('已收藏').waitFor()
@@ -193,6 +217,9 @@ async function checkCatalog(page, requests, origin) {
   await button('重新載入酒款').click()
   await verify([5])
   assert.equal(batches.length, 2)
+  await checkInvalidAbv(true, undefined)
+  await checkInvalidAbv(true, '46')
+  assert.deepEqual(await stored(), [5])
   page.off('request', recordBatch)
   await page.evaluate(() => localStorage.removeItem('isle.favorites'))
   console.log('PASS: malformed favorite card discarded before caching, retry succeeds')
@@ -293,7 +320,7 @@ async function checkBottleDetail(page, requests, origin) {
 
 async function checkSpecialKinds(page) {
   const button = name => page.getByRole('button', { name, exact: true })
-  const bottles = (await (await page.request.get('/api/bottles')).json())
+  const { items: bottles } = await (await page.request.get('/api/bottles/search?pageSize=100')).json()
   const names = new Map([[5, 'Gin & Tonic + #'], [1, '收藏'], [2, '全部']])
   for (const bottle of bottles) if (names.has(bottle.id)) bottle.kind = names.get(bottle.id)
   await page.route('**/api/bottles/5/detail', async route => {

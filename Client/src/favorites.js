@@ -1,4 +1,5 @@
 import { postJson } from './api/client.js'
+import { isBottleCard } from './api/isBottleCard.js'
 
 const batchSize = 100
 
@@ -20,12 +21,7 @@ function validBatch(items, ids) {
   const expected = new Set(ids)
   for (const b of items) {
     // 可省略下架商品，但不能回傳重複或未要求的 ID。
-    if (!expected.delete(b?.id)) return false
-    if (typeof b.name !== 'string' || typeof b.kind !== 'string' ||
-        typeof b.makerName !== 'string' || !Number.isInteger(b.makerId) ||
-        !Number.isFinite(b.abv) || !Number.isInteger(b.photo) ||
-        (b.label !== null && !Number.isInteger(b.label)) ||
-        (b.imageId !== null && typeof b.imageId !== 'string')) return false
+    if (!isBottleCard(b) || !expected.delete(b.id)) return false
   }
   return true
 }

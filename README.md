@@ -6,7 +6,7 @@ Vue 3 · Vite · ASP.NET Core 10 MVC · Bootstrap 5 · EF Core · SQLite
 
 [系統架構與 ER 圖](docs/architecture.md)　／　[API 與前台呼叫對照](docs/api.md)　／　[個人貢獻、素材與授權](docs/credits.md)　／　[整合測試](tests/local_flow.py)
 
-[技術決策](docs/decisions.md)　／　[圖片 404 與上傳驗證](docs/development-notes.md)　／　[Vue 拆分、文章查詢與分類重試](docs/stage-8.md)　／　[失效分類網址的除錯與 Code Review](docs/stage-9.md)　／　[酒款搜尋、競態與 SQL 實測](docs/stage-10.md)
+[技術決策](docs/decisions.md)　／　[圖片 404 與上傳驗證](docs/development-notes.md)　／　[Vue 拆分、文章查詢與分類重試](docs/stage-8.md)　／　[失效分類網址的除錯與 Code Review](docs/stage-9.md)　／　[酒款搜尋、競態與 SQL 實測](docs/stage-10.md)　／　[酒精濃度缺值與卡片驗證](docs/stage-11.md)
 
 ![嶼釀首頁，中央為霧嶺蒸餾所，下方五張小卡可切換酒廠](docs/screenshots/home.jpg)
 
@@ -82,7 +82,9 @@ ISLE_DEMO=1 dotnet run --no-build -c Release
 
 ## 驗證方式
 
-完成 Release 建置後用 Python 3.12 執行。測試用自己的連接埠、暫存資料庫和金鑰，可與展示網站同時執行。
+在專案根目錄執行 `node --test tests/bottle_card.test.mjs` 可單獨驗證酒款卡片欄位與濃度範圍，不需要啟動網站。
+
+後端整合測試需先完成 Release 建置，再用 Python 3.12 執行。測試用自己的連接埠、暫存資料庫和金鑰，可與展示網站同時執行。
 
 ```sh
 python3 tests/local_flow.py

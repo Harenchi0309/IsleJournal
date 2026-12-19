@@ -1,5 +1,6 @@
 import { onScopeDispose, ref, watch } from 'vue'
 import { getJson } from '../api/client.js'
+import { isBottleCard } from '../api/isBottleCard.js'
 import { createFavoriteSearch } from '../favorites.js'
 
 const pageSize = 6
@@ -24,8 +25,7 @@ function isPage(data, page) {
   return data?.page === page && data.pageSize === pageSize &&
     Number.isSafeInteger(data.totalCount) && data.totalCount >= 0 &&
     data.totalPages === Math.ceil(data.totalCount / pageSize) &&
-    Array.isArray(data.items) && data.items.every(b =>
-      Number.isInteger(b?.id) && typeof b.name === 'string' && typeof b.kind === 'string')
+    Array.isArray(data.items) && data.items.every(isBottleCard)
 }
 
 export function useCatalog() {
