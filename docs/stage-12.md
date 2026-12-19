@@ -1,0 +1,40 @@
+# 第十二階段開發心得 · 兩位編輯都讀到第 3 版
+
+[作品首頁](../README.md) · [文章模型](../Data/Journal.cs) · [儲存流程](../Controllers/DeskController.cs) · [實驗腳本](../tests/story_concurrency.py)
+
+## 12.1　兩次檢查保護不同的時間範圍
+
+討論時我提出的判斷如下。
+
+> 前面的 `if` 只能擋掉「拿舊頁面慢慢填、後來才送出」的單人／非同步衝突；真正能擋掉「兩個請求同時抵達」的最後一道防線，是 `[ConcurrencyCheck]` 在 SQL `WHERE` 條件裡做的原子性比對
+
+Code Review 補充了時間點的差異。即使是多人編輯，只要 A 在 B 的儲存請求讀取文章前已經提交，B 的表單版本就會與資料庫版本不同，控制器的 `if` 已能發現。需要第二層檢查的情境是兩邊都已讀到第 3 版，A 在 B 寫入前才提交第 4 版。
+
+## 12.2　同時編輯同一篇文章
+
+AI 在兩個暫存目錄分別編譯目前的 Journal 模型，以及只移除 Story.Revision 上 `[ConcurrencyCheck]` 的副本。每組用兩個獨立 DbContext，確保雙方先讀取版本 3 並通過模擬的表單版本檢查，再依次提交 A、B。第三個 DbContext 重新讀取結果。這是固定寫入順序的 EF Core 實驗，沒有發送並行 HTTP 請求或測試 SQLite 鎖定。
+
+兩人都改標題時，以下是 B 的實際 SQL。兩組的 @p0 為 4、@p1 為 B、@p2 為 1。啟用檢查時 @p3 是讀取時的原始版本 3。
+
+```sql
+-- 啟用檢查
+UPDATE "Stories" SET "Revision" = @p0, "Title" = @p1
+WHERE "Id" = @p2 AND "Revision" = @p3
+RETURNING 1;
+
+-- 移除檢查
+UPDATE "Stories" SET "Revision" = @p0, "Title" = @p1
+WHERE "Id" = @p2
+RETURNING 1;
+```
+
+| A 改標題為 A，B 隨後儲存 | B 的結果 | 最終標題 | 最終內文 | Revision |
+| --- | --- | --- | --- | ---: |
+| 有檢查，B 改標題 | DbUpdateConcurrencyException | A | Original body | 4 |
+| 無檢查，B 改標題 | 成功 | B | Original body | 4 |
+| 有檢查，B 改內文 | DbUpdateConcurrencyException | A | Original body | 4 |
+| 無檢查，B 改內文 | 成功 | A | B body | 4 |
+
+有檢查時，B 預期更新一筆，實際更新零筆。網站的 Persist 會捕捉這個例外並提示重新開啟。沒有檢查時，B 只改內文的 SQL 只更新 Body 和 Revision，保留 A 的標題。兩人都從 3 算出 4，兩次成功儲存後版本仍停在 4。因此單看最終版本不足以判斷是否發生覆蓋。
+
+先依 README 完成 .NET 10 建置，讓 NuGet 套件留在本機快取，再從專案根目錄執行 `python3 -B tests/story_concurrency.py`。腳本只在暫存測試中輸出合成資料的參數值。
