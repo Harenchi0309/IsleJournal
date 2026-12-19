@@ -117,7 +117,8 @@ public class CatalogController(Journal db) : Controller
             if(IsMaker) maker=await db.Makers.FindAsync(form.Id);
             else bottle=await db.Bottles.FindAsync(form.Id);
             if(maker==null && bottle==null) return NotFound();
-            if((maker?.Revision ?? bottle!.Revision)!=form.Revision) return ConflictNotice();
+            if((maker?.Revision ?? bottle!.Revision)!=form.Revision)
+                return await Redisplay(form, maker?.ImageId ?? bottle?.ImageId, bottle?.Label, ConflictMessage);
         }
         if(IsMaker)
         {
@@ -166,7 +167,7 @@ public class CatalogController(Journal db) : Controller
             if(bottle==null) db.Bottles.Add(item);
             else db.Entry(bottle).CurrentValues.SetValues(item);
         }
-        return await Persist(EntityName+"已儲存。");
+        return await Persist(EntityName+"已儲存。", form, oldImage, bottle?.Label);
     }
 
     [HttpPost("{section:regex(^(makers|bottles)$)}/listing")]
@@ -177,7 +178,7 @@ public class CatalogController(Journal db) : Controller
         {
             var m=await db.Makers.FindAsync(id);
             if(m==null) return NotFound();
-            if(m.Revision!=revision) return ConflictNotice();
+            if(m.Revision!=revision) return Notice(ConflictMessage);
             m.Listed=listed.Value;
             m.Revision++;
         }
@@ -185,24 +186,33 @@ public class CatalogController(Journal db) : Controller
         {
             var b=await db.Bottles.FindAsync(id);
             if(b==null) return NotFound();
-            if(b.Revision!=revision) return ConflictNotice();
+            if(b.Revision!=revision) return Notice(ConflictMessage);
             b.Listed=listed.Value;
             b.Revision++;
         }
         return await Persist(EntityName+(listed.Value?"已上架。":"已下架。"));
     }
 
-    private async Task<IActionResult> Persist(string message)
+    private const string ConflictMessage = "資料已變動，請重新開啟最新版本再操作。";
+
+    private Task<IActionResult> Redisplay(CatalogForm form, string? imageId, int? label, string error)
     {
-        try { await db.SaveChangesAsync(); }
-        catch(DbUpdateConcurrencyException) { return ConflictNotice(); }
-        TempData["Notice"]=message;
-        return Redirect(AreaPath);
+        TempData["Notice"] = error;
+        if (form.Upload != null) ModelState.AddModelError("Upload", "請重新選擇上傳圖片。");
+        return Editor(form, imageId, label);
     }
 
-    private IActionResult ConflictNotice()
+    private async Task<IActionResult> Persist(string message, CatalogForm? form = null,
+        string? imageId = null, int? label = null)
     {
-        TempData["Notice"]="資料已變動，請重新開啟最新版本再操作。";
+        var error = await EditorWrite.Save(db, HttpContext, ConflictMessage);
+        if (error != null && form != null) return await Redisplay(form, imageId, label, error);
+        return Notice(error ?? message);
+    }
+
+    private IActionResult Notice(string message)
+    {
+        TempData["Notice"] = message;
         return Redirect(AreaPath);
     }
 }

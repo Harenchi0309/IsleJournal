@@ -24,7 +24,7 @@
 </div>
 <form class="d-flex gap-2 mt-4" method="post" action="/desk/topic" asp-antiforgery="true">
   <input name="position" type="hidden" value="@(Model.Count+1)"/><input type="hidden" name="active" value="true"/>
-  <input name="name" placeholder="新分類名稱" aria-label="新分類名稱" class="form-control" required maxlength="24"/>
+  <input name="name" value="@ViewBag.NewTopicName" placeholder="新分類名稱" aria-label="新分類名稱" class="form-control" required maxlength="24"/>
   <button class="btn btn-brand text-nowrap">＋ 新增分類</button>
 </form>
 </section>

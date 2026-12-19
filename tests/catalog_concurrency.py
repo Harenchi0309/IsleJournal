@@ -153,7 +153,7 @@ sealed class MemoryTempData : ITempDataProvider
 def run():
     with TemporaryDirectory() as tmp:
         folder = Path(tmp)
-        for source in ('IsleJournal.csproj', 'Data/Journal.cs', 'Data/Picture.cs', 'Controllers/CatalogController.cs'):
+        for source in ('IsleJournal.csproj', 'Data/Journal.cs', 'Data/EditorWrite.cs', 'Data/Picture.cs', 'Controllers/CatalogController.cs'):
             shutil.copyfile(ROOT / source, folder / Path(source).name)
         (folder / 'Program.cs').write_text(PROGRAM)
         subprocess.run(['dotnet', 'restore', '-p:NuGetAudit=false', '--source', tmp],

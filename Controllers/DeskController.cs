@@ -75,17 +75,38 @@ public class DeskController(Journal db, TimeProvider clock, IConfiguration setti
         if (!ModelState.IsValid || ids.Length != topics.Count || !topics.Keys.ToHashSet().SetEquals(ids))
             return TopicNotice("分類清單有變動，請重新排序。");
         for (int i = 0; i < ids.Length; i++) topics[ids[i]].Position = i + 1;
-        await db.SaveChangesAsync();
+        var error = await EditorWrite.Save(db, HttpContext, "分類清單有變動，請重新排序。");
+        if (error != null)
+        {
+            TempData["Notice"] = error;
+            return View("Topics", ids.Select(id => topics[id]).ToList());
+        }
         return TopicNotice("分類順序已儲存。");
     }
 
     [HttpPost("topic")]
     public async Task<IActionResult> Topic(int id, string? name, int position, bool active)
     {
+        async Task<IActionResult> Redisplay(string message)
+        {
+            TempData["Notice"] = message;
+            var rows = await db.Topics.AsNoTracking().OrderBy(t => t.Position).ThenBy(t => t.Id).ToListAsync();
+            if (id == 0) ViewBag.NewTopicName = name;
+            else if (rows.Find(t => t.Id == id) is Topic row)
+            {
+                row.Name = name ?? "";
+                row.Active = active;
+                row.Position = position;
+            }
+            return View("Topics", rows);
+        }
+
         name = name?.Trim();
         if (!ModelState.IsValid || string.IsNullOrEmpty(name) || name.Length > 24 ||
-            position is < 0 or > 999 || await db.Topics.AnyAsync(t => t.Id != id && t.Name == name))
-            return TopicNotice("分類名稱需唯一且在 24 字內，排序範圍為 0 至 999。");
+            position is < 0 or > 999)
+            return await Redisplay("分類名稱須為 1 至 24 字，排序範圍為 0 至 999。");
+        if (await db.Topics.AnyAsync(t => t.Id != id && t.Name == name))
+            return await Redisplay("分類名稱需唯一，請改用其他名稱。");
 
         var topic = id == 0 ? new Topic { Name = name } : await db.Topics.FindAsync(id);
         if (topic == null) return NotFound();
@@ -93,8 +114,8 @@ public class DeskController(Journal db, TimeProvider clock, IConfiguration setti
         topic.Name = name;
         topic.Position = position;
         topic.Active = active;
-        try { await db.SaveChangesAsync(); }
-        catch (DbUpdateException) { return TopicNotice("無法儲存分類，請確認名稱是否重複。"); }
+        var error = await EditorWrite.Save(db, HttpContext, "分類清單有變動，請重新確認。");
+        if (error != null) return await Redisplay(error);
         return TopicNotice("分類已更新。");
     }
 
@@ -128,7 +149,7 @@ public class DeskController(Journal db, TimeProvider clock, IConfiguration setti
         if (story == null) return NotFound();
         form.Published = story.Stage == Stage.Published;
         if (story.Revision != form.Revision || (form.Published && actionType != "publish"))
-            return ConflictNotice();
+            return await RedisplayStory(form, ConflictMessage);
         var now = clock.GetUtcNow().UtcDateTime;
         DateTime? due = null;
         if (actionType == "schedule")
@@ -159,7 +180,7 @@ public class DeskController(Journal db, TimeProvider clock, IConfiguration setti
         story.DueUtc = due;
         if (!form.Published) story.PublishedUtc = story.Stage == Stage.Published ? now : null;
         story.Revision++;
-        return await Persist("文章已儲存。");
+        return await Persist("文章已儲存。", form);
     }
 
     [HttpPost("withdraw")]
@@ -167,20 +188,26 @@ public class DeskController(Journal db, TimeProvider clock, IConfiguration setti
     {
         var story = await db.Stories.FindAsync(id);
         if (story == null) return NotFound();
-        if (story.Revision != revision || story.Stage != Stage.Published) return ConflictNotice();
+        if (story.Revision != revision || story.Stage != Stage.Published) return Notice(ConflictMessage);
         story.Stage = Stage.Withdrawn;
         story.Revision++;
         return await Persist("文章已下架，可重新編輯。");
     }
 
-    private async Task<IActionResult> Persist(string message)
+    private const string ConflictMessage = "文章已更新，請重新開啟以確認最新狀態。";
+
+    private Task<IActionResult> RedisplayStory(StoryForm form, string error)
     {
-        try { await db.SaveChangesAsync(); }
-        catch (DbUpdateConcurrencyException) { return ConflictNotice(); }
-        return Notice(message);
+        TempData["Notice"] = error;
+        return Editor(form);
     }
 
-    private IActionResult ConflictNotice() => Notice("文章已更新，請重新開啟以確認最新狀態。");
+    private async Task<IActionResult> Persist(string message, StoryForm? form = null)
+    {
+        var error = await EditorWrite.Save(db, HttpContext, ConflictMessage);
+        if (error != null && form != null) return await RedisplayStory(form, error);
+        return Notice(error ?? message);
+    }
 
     private IActionResult Notice(string message)
     {

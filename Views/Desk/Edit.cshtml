@@ -1,6 +1,8 @@
 @model StoryForm
 @{
     ViewData["Title"]=Model.Id==0?"新增貼文":"編輯貼文";
+    var actionType = ViewData.ModelState["actionType"]?.AttemptedValue
+        ?? (Model.Schedule != null ? "schedule" : "draft");
     string[] covers = ["橙皮與方冰","杜松與山柑","橡木桶","山間茶園","霧嶺蒸餾所","晴丘酒莊","雪川酒造","麥浪工坊"];
 }
 <div class="d-flex align-items-center justify-content-between mb-4">
@@ -43,8 +45,9 @@
         @if(!Model.Published){
           <label for="actionType">發布狀態</label>
           <select name="actionType" class="form-select" id="actionType">
-            <option value="draft">儲存草稿</option><option value="schedule" selected="@(Model.Schedule!=null)">排程發布</option>
-            <option value="publish">立即發布</option>
+            <option value="draft" selected="@(actionType == "draft")">儲存草稿</option>
+            <option value="schedule" selected="@(actionType == "schedule")">排程發布</option>
+            <option value="publish" selected="@(actionType == "publish")">立即發布</option>
           </select>
           <div id="schedule"><label for="Schedule">預定發布時間（台北）</label>
             <input type="datetime-local" class="form-control" asp-for="Schedule" asp-format="{0:yyyy-MM-ddTHH:mm}"/>
