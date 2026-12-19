@@ -82,36 +82,66 @@ async function writes(page) {
 }
 
 async function outage(page) {
-  await story(page)
+  const fields = await story(page)
+  const maker = await page.context().newPage()
+  await maker.goto(base+'/desk/makers/edit/1')
+  const revision = await maker.inputValue('#Revision')
+  await maker.fill('#Name', '暫存酒廠')
+  await maker.setInputFiles('#Upload', 'wwwroot/images/journal.jpg')
+  let attempts = 0
+  page.on('request', req => { if (req.method() === 'POST') attempts++ })
   // Block opens only in this throwaway root. Keep its keys and static files available.
   fs.renameSync(file, file+'.saved')
   try {
     fs.mkdirSync(file)
-    const session = await page.context().newCDPSession(page)
-    await session.send('Network.enable')
-    let status
-    session.on('Network.responseReceivedExtraInfo', info => { if (info.statusCode >= 400) status = info.statusCode })
-    try {
-      status = await submit(page, '#submitStory')
-    } catch (error) {
-      // Chrome substitutes a built-in error page for an empty 500 response.
-      if (!error.message.includes('ERR_HTTP_RESPONSE_CODE_FAILURE')) throw error
-      await page.waitForFunction(() => document.documentURI.startsWith('chrome-error:'))
+    const [response, cancelled] = await Promise.all([
+      page.waitForNavigation({waitUntil:'domcontentloaded'}),
+      page.evaluate(() => {
+        const form = document.querySelector('#editor')
+        let blocked = false
+        window.addEventListener('submit', e => { blocked = e.defaultPrevented })
+        form.requestSubmit()
+        form.requestSubmit()
+        return blocked
+      })
+    ])
+    assert.ok(cancelled)
+    assert.equal(response.status(), 503)
+    assert.match(response.headers()['cache-control'], /no-store/)
+    assert.ok(await page.isVisible('#recovery'))
+    for (const [key, value] of Object.entries(fields)) {
+      assert.equal(await page.inputValue('#'+key), value, key)
+      assert.ok(await page.locator('#'+key).evaluate(el => el.readOnly))
     }
-    const editor = await page.locator('#editor').count()
-    console.log('outage POST', status, 'editor count', editor, 'browser text', (await page.locator('body').innerText()).slice(0,120))
-    assert.equal(status, 500)
-    assert.equal(editor, 0)
-    for (const route of ['/desk/edit','/api/topics','/desk/login']) {
-      const response = await page.request.get(base+route)
-      console.log(route, response.status(), (await response.body()).length, 'bytes')
-      assert.equal(response.status(), route === '/desk/login' ? 200 : 500)
-    }
+    assert.equal(await page.locator('form,button').count(), 0)
+    assert.doesNotMatch(await page.content(), /RequestVerificationToken|SqliteException|journal.db/)
+    assert.equal(await submit(maker, '#catalogEditor button[type=submit]'), 503)
+    assert.equal(await maker.inputValue('#Name'), '暫存酒廠')
+    assert.equal(await maker.inputValue('#Revision'), revision)
+    assert.match(await maker.locator('body').innerText(), /重新選擇圖片/)
+    assert.equal((await maker.goto(base+'/desk/edit')).status(), 503)
+    assert.match(await maker.getByRole('alert').innerText(), /資料庫暫時無法使用/)
+    assert.equal(await maker.locator('#recovery').count(), 0)
+    const api = await page.request.get(base+'/api/topics')
+    assert.equal(api.status(), 503)
+    assert.match(api.headers()['content-type'], /application\/problem\+json/)
+    assert.match(api.headers()['cache-control'], /no-store/)
+    const problem = await api.json()
+    assert.equal(problem.status, 503)
+    assert.ok(problem.traceId && problem.title)
+    assert.doesNotMatch(JSON.stringify(problem), /SqliteException|journal.db|App_Data/)
+    assert.equal((await page.request.get(base+'/desk/login')).status(), 200)
+    console.log('PASS 503 recovery, double submit guard, maker, HTML and ProblemDetails')
   } finally {
     if (fs.statSync(file, {throwIfNoEntry:false})?.isDirectory()) fs.rmdirSync(file)
     fs.renameSync(file+'.saved', file)
   }
-  assert.equal((await page.goto(base+'/desk/edit')).status(), 200)
+  const [list] = await Promise.all([page.context().waitForEvent('page', {timeout:10000}), page.getByRole('link', {name:'另開列表確認'}).click()])
+  await list.waitForLoadState()
+  assert.equal(list.url(), base+'/desk')
+  assert.equal(await page.inputValue('#Body'), fields.Body)
+  assert.equal(attempts, 1)
+  assert.equal((await page.request.get(base+'/api/topics')).status(), 200)
   const db = new DatabaseSync(file, {readOnly:true})
   try {
     assert.equal(db.prepare('SELECT count(*) AS n FROM Stories WHERE Title=?').get('尚未儲存的文章').n, 0)
@@ -123,9 +153,10 @@ async function main() {
   const browser = await chromium.launch({channel:'chrome', headless:true})
   try {
     console.log('Chrome', browser.version(), mode)
-    const page = await browser.newPage()
+    const context = await browser.newContext()
+    const page = await context.newPage()
     page.setDefaultTimeout(10000)
-    await page.route('**/*', route => route.request().url().startsWith(base+'/') ? route.continue() : route.abort())
+    await context.route('**/*', route => route.request().url().startsWith(base+'/') ? route.continue() : route.abort())
     await page.goto(base+'/desk/login')
     await submit(page, 'form[action="/desk/login"] button')
     await (mode === 'write' ? writes(page) : outage(page))

@@ -26,6 +26,8 @@ internal static class EditorWrite
         catch (Exception error) when (error is DbUpdateException or SqliteException)
         {
             var sqlite = error.GetBaseException() as SqliteException;
+            // Let the outage handler render without querying dropdowns again.
+            if (sqlite?.SqliteErrorCode is 10 or 14) throw;
             var duplicateTopic = sqlite?.SqliteExtendedErrorCode == 2067 &&
                 error is DbUpdateException update && update.Entries.Any(e => e.Entity is Topic);
             db.ChangeTracker.Clear();

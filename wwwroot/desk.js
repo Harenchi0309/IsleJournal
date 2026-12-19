@@ -155,3 +155,17 @@ if(get('catalogEditor')){
   }
   display()
 }
+
+// Guard rapid clicks and Enter submissions while a form navigation is pending.
+document.addEventListener('submit', event => {
+  const form = event.target
+  if (event.defaultPrevented || form.method !== 'post') return
+  if (form.dataset.pending) {
+    event.preventDefault()
+    return
+  }
+  form.dataset.pending = 'true'
+})
+window.addEventListener('pageshow', () => {
+  document.querySelectorAll('form[data-pending]').forEach(form => delete form.dataset.pending)
+})

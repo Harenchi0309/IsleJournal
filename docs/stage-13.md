@@ -49,4 +49,20 @@ Release 建置後執行 `python3 -B tests/http_db_errors.py`。[HTTP 測試](../
 
 **後續建議**　儲存前的分類驗證與重建選單也會查詢資料庫，單靠寫入處理無法涵蓋這些路徑。建議在編輯 POST 遇到無法開檔時，以已繫結的欄位和原版本回傳不查資料庫的備援表單，標明尚未確認儲存結果，保留使用者可複製的文字。一般讀取請求則提供 503 與查詢編號，API 回傳 Problem Details。避免自動重送。
 
-重跑前需有 Release 建置、.NET 10 SDK 與已快取的 NuGet 相依套件、Node 24、可由 Node 載入的 Playwright 和 Google Chrome。執行 `python3 -B tests/browser_db_errors.py`。目前測試將完全斷線的 500 記為已知缺陷，修正時要同步更新預期。
+重跑前需有 Release 建置、.NET 10 SDK 與已快取的 NuGet 相依套件、Node 24、可由 Node 載入的 Playwright 和 Google Chrome。執行 `python3 -B tests/browser_db_errors.py`。13.3 的測試記錄原有 500 行為，13.4 已改為驗收 503。
+
+## 13.4　資料庫讀不到時，如何保住編輯內容？
+
+上一輪實驗發現，文章送出後可能在查詢分類時就失敗，還沒進到 SaveChangesAsync。原本的編輯頁也需要查詢酒款和分類，直接重畫可能再次失敗。這次由 AI 協助實作並驗證以下處理。
+
+- [例外處理中介軟體](../Data/DatabaseUnavailable.cs)在回應尚未開始時，處理 SQLite 忙碌、鎖定、I/O 錯誤及無法開檔。一般頁面回傳 503 HTML，API 回傳 503 Problem Details 與查詢編號。可正常讀取時的寫入鎖仍沿用 13.2 的原表單提示。
+- [備援頁](../Views/Shared/Unavailable.cshtml)只從已送出的編輯表單取出允許顯示的文字與原版本，用 Razor 編碼後呈現。資料庫無法提供名稱時保留關聯編號。頁面不查資料庫、不回填圖片、不輸出防偽權杖，也不將草稿存到瀏覽器儲存空間。
+- 伺服器失去資料庫連線時，無法一律保證交易沒有成功。因此備援頁只供複製，另開列表核對結果。[後台腳本](../wwwroot/desk.js)攔截同一表單等待期間的再次送出。這不能阻止跨分頁、手動重新整理並確認重送或直接重播 HTTP 請求。關閉備援頁前要先複製內容。
+
+### 驗證結果
+
+Release 建置零警告、零錯誤。沿用 13.3 的全新暫存資料庫與關閉連線池的斷線副本。Chrome 159 實測 SQLite 錯誤 14 時，連續兩次呼叫文章表單的 requestSubmit，只發出一次 POST。503 頁保留多行內文、特殊字元、分類、封面、排程時間及版本。酒廠表單也保留名稱與版本，並提示重新選圖。
+
+直接開啟編輯頁收到 503 提示，分類 API 收到不含內部路徑的 application/problem+json，登入頁仍回傳 200。恢復資料庫後另開列表，原分頁的內文仍在，分類 API 恢復 200，資料庫沒有意外新增文章。
+
+通過 `tests/browser_db_errors.py`、`tests/http_db_errors.py` 與 `tests/local_flow.py`。本次未模擬服務啟動前就無法開檔，亦未模擬交易已成功但連線中斷的情境。

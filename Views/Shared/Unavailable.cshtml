@@ -1,0 +1,61 @@
+@{
+    Layout = null;
+    var request = Context.Request;
+    var desk = request.Path.StartsWithSegments("/desk") && User.IsInRole("Editor");
+    var submitted = desk && HttpMethods.IsPost(request.Method) && request.HasFormContentType;
+    var form = submitted ? await request.ReadFormAsync() : null;
+    var destination = request.Path.StartsWithSegments("/desk/makers") ? "/desk/makers"
+        : request.Path.StartsWithSegments("/desk/bottles") ? "/desk/bottles"
+        : request.Path.StartsWithSegments("/desk/topic") || request.Path.StartsWithSegments("/desk/reorder")
+            ? "/desk/topics" : desk ? "/desk" : "/";
+    // Only display known editor fields. Never echo tokens, files or arbitrary keys.
+    var labels = new Dictionary<string,string> {
+        ["Title"]="標題", ["Summary"]="摘要", ["Body"]="內文", ["TopicId"]="分類編號",
+        ["BottleId"]="商品編號", ["actionType"]="發布方式", ["Schedule"]="排程時間",
+        ["Name"]="名稱", ["English"]="英文名稱", ["Description"]="介紹", ["Region"]="產區",
+        ["Heading"]="故事小標", ["History"]="酒廠故事", ["Ingredient"]="原料", ["Technique"]="工藝",
+        ["MakerId"]="酒廠編號", ["Kind"]="類別", ["Abv"]="酒精濃度", ["Volume"]="容量",
+        ["Process"]="製程", ["Nose"]="香氣", ["Palate"]="口感", ["Finish"]="尾韻",
+        ["Pairing"]="搭餐", ["Photo"]="封面編號", ["Listed"]="上架", ["ResetImage"]="移除圖片",
+        ["position"]="排序", ["active"]="啟用", ["ids"]="分類順序", ["Id"]="編號", ["Revision"]="原版本"
+    };
+}
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width,initial-scale=1"/>
+    <title>服務暫時無法使用｜嶼釀</title>
+    <link rel="stylesheet" href="/app/bootstrap/bootstrap.min.css"/>
+</head>
+<body class="bg-light">
+<main class="container py-5">
+    <div class="col-lg-8 mx-auto">
+        <p>嶼釀　/　503</p>
+        <h1 class="h3" role="alert">資料庫暫時無法使用</h1>
+        @if (form != null)
+        {
+            <p>目前無法確認儲存結果。請保留此頁，先複製重要內容，稍後另開列表確認。請勿重新整理或重複送出。</p>
+            <a class="btn btn-dark" href="@destination" target="_blank" rel="noopener">另開列表確認</a>
+            <section id="recovery" class="card p-3 my-3">
+                <h2 class="h5">本次送出的內容</h2>
+                @if (form.Files.Count > 0) { <p>若需再次上傳，請重新選擇圖片。</p> }
+                @foreach (var (key, label) in labels)
+                {
+                    if (!form.TryGetValue(key, out var values)) continue;
+                    var value = key == "ids" ? string.Join(", ", values.ToArray()) : values.FirstOrDefault();
+                    <label class="mt-2" for="@key">@label</label>
+                    <textarea class="form-control" readonly id="@key" rows="@(key is "Body" or "History" or "Description" ? 6 : 1)">@value</textarea>
+                }
+            </section>
+        }
+        else
+        {
+            <p>請稍後再試。</p>
+            <a href="@destination">@(desk ? "回到管理列表" : "回到首頁")</a>
+        }
+        <p class="text-secondary mt-3">查詢編號 @Context.TraceIdentifier</p>
+    </div>
+</main>
+</body>
+</html>

@@ -56,6 +56,7 @@ app.Use(async (context, next) => {
     await next();
 });
 app.UseStaticFiles();
+app.UseMiddleware<DatabaseUnavailable>();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
