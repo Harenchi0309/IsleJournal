@@ -59,3 +59,37 @@ WHERE "s"."Stage" = 1 AND "s"."DueUtc" <= @now
 與 12.2 的 SaveChangesAsync 不同，ExecuteUpdateAsync 直接執行條件更新。第一個寫入將狀態改為 Published，第二個更新便找不到符合 Scheduled 的資料。此處靠狀態和到期條件防止重複發布，Revision 遞增則讓先前開啟的編輯表單過期。測試只驗證單一 SQLite 資料庫的狀態轉換，沒有涵蓋寄信等外部操作。
 
 完成 .NET 10 建置後可從根目錄執行 `python3 -B tests/publisher_concurrency.py` 重跑[雙排程實驗](../tests/publisher_concurrency.py)。
+
+## 12.4　排程到期時，編輯也按了儲存
+
+[實驗腳本](../tests/publisher_editor.py)在六份獨立暫存 SQLite 中，使用兩個 DbContext，直接呼叫 [DeskController.Save](../Controllers/DeskController.cs) 和排程使用的 [Journal.PublishDue](../Data/Journal.cs)。AI 用 EF Core 攔截器等到兩邊都準備好 UPDATE 才依序放行，確保人工編輯已通過表單版本檢查。這次控制提交順序，未測 HTTP 或資料庫鎖定。
+
+每輪初始標題為 Original，狀態為 Scheduled，版本 3，於 12:00 UTC 到期。排程時鐘固定在 12:00:00，編輯時鐘為 12:00:01，方便分辨發布來源。編輯把標題改成 Edited，同時選擇改期、存草稿或立即發布。
+
+### 改期案例的實際 SQL
+
+```sql
+UPDATE "Stories" AS "s"
+SET "Stage" = @p,
+    "PublishedUtc" = @p2,
+    "DueUtc" = NULL,
+    "Revision" = "s"."Revision" + 1
+WHERE "s"."Stage" = 1 AND "s"."DueUtc" <= @now
+
+UPDATE "Stories" SET "DueUtc" = @p0, "Revision" = @p1, "Title" = @p2
+WHERE "Id" = @p3 AND "Revision" = @p4
+RETURNING 1;
+```
+
+兩條命令各自綁定參數。排程將狀態從 1 更新為 2。人工改期的 @p0 是 13:00 UTC，@p1 是 4，@p2 是 Edited，@p3 是 1，@p4 是原始版本 3。改期前後都是 Scheduled，所以人工 SQL 沒有改寫 Stage。
+
+| 先提交的一方 | 排程更新 | 人工儲存 | 最終標題 | 最終狀態 | 到期時間 UTC | 發布時間 UTC |
+| --- | ---: | --- | --- | --- | --- | --- |
+| 排程先行，人工三種操作各測一次 | 1 | 均觸發 DbUpdateConcurrencyException | Original | Published | NULL | 12:00:00 |
+| 人工改期 | 0 | 成功 | Edited | Scheduled | 13:00:00 | NULL |
+| 人工存草稿 | 0 | 成功 | Edited | Draft | NULL | NULL |
+| 人工立即發布 | 0 | 成功 | Edited | Published | NULL | 12:00:01 |
+
+六組都重新讀取資料庫，Revision 均為 4。排程先完成時，控制器捕捉例外並提示「文章已更新，請重新開啟以確認最新狀態。」人工先完成時，改期讓到期條件失效，另兩種操作讓狀態條件失效，排程回傳 0 且沒有例外。每次在 12:00:02 再執行一次發布檢查也都更新 0 筆。
+
+先完成 .NET 10 建置，再從專案根目錄執行 `python3 -B tests/publisher_editor.py` 重跑。
