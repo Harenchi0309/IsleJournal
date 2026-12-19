@@ -6,7 +6,7 @@ Vue 3 · Vite · ASP.NET Core 10 MVC · Bootstrap 5 · EF Core · SQLite
 
 [系統架構與 ER 圖](docs/architecture.md)　／　[API 與前台呼叫對照](docs/api.md)　／　[個人貢獻、素材與授權](docs/credits.md)　／　[整合測試](tests/local_flow.py)
 
-[技術決策](docs/decisions.md)　／　[圖片 404 與上傳驗證](docs/development-notes.md)　／　[Vue 拆分、文章查詢與分類重試](docs/stage-8.md)　／　[失效分類網址的除錯與 Code Review](docs/stage-9.md)　／　[酒款搜尋、競態與 SQL 實測](docs/stage-10.md)　／　[酒精濃度缺值與卡片驗證](docs/stage-11.md)
+[技術決策](docs/decisions.md)　／　[圖片 404 與上傳驗證](docs/development-notes.md)　／　[Vue 拆分與分類重試](docs/stage-8.md)　／　[失效網址除錯](docs/stage-9.md)　／　[搜尋與競態](docs/stage-10.md)　／　[卡片驗證與十萬筆搜尋實驗](docs/stage-11.md)
 
 ![嶼釀首頁，中央為霧嶺蒸餾所，下方五張小卡可切換酒廠](docs/screenshots/home.jpg)
 
@@ -54,6 +54,12 @@ Vue 3 · Vite · ASP.NET Core 10 MVC · Bootstrap 5 · EF Core · SQLite
 | 如何防止排程發布後舊表單覆蓋新內容 | 排程以狀態和時間為更新條件，發布時遞增修訂編號，儲存時檢查版本 | [Journal.cs](Data/Journal.cs) · [DeskController.cs](Controllers/DeskController.cs) |
 | 下架如何影響文章和圖片 | 查詢時套用酒廠及商品的上架條件，保留原始關聯 | [Program.cs](Program.cs) · [CatalogController.cs](Controllers/CatalogController.cs) |
 | 如何處理上傳檔 | 先檢查格式與像素，解碼、轉正、縮圖，重新編碼成 JPEG | [Picture.cs](Data/Picture.cs) |
+
+## 兩個可以從測試追到程式碼的案例
+
+**酒精濃度為什麼只剩百分號？** 在 Chrome 模擬商品缺少 `abv` 時，圖鑑仍顯示六張卡片。我的第一版修正加入 `Number.isFinite(b.abv)`。經 AI 協助審查與整合，圖鑑和收藏現在共用 [isBottleCard](Client/src/api/isBottleCard.js)，依後台規則接受 0 到 100 的有限數值。收到不完整的卡片會顯示重試，避免收藏快取保留錯誤資料。[原始回答、修正過程與驗證](docs/stage-11.md)
+
+**為什麼暫緩導入全文搜尋？** 用十款示範酒建立十萬筆暫存資料後，現行搜尋能找到 50,000 款含「橡木」的酒，直接用 FTS5 trigram 的 `MATCH` 卻找不到任何一款。保留短詞原查詢可以解決這個案例，但還要維護異動同步和重建流程。網站目前沿用 SQLite V3 與子字串搜尋。候選索引、V4 升級及 FTS5 都只在[暫存實驗](docs/stage-11.md)中測試。
 
 ## 本機啟動
 
