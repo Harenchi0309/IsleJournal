@@ -9,7 +9,7 @@
 | 主題 | 過去團隊專題中的參與部分 | 嶼釀的實作 |
 | --- | --- | --- |
 | 首頁 | 品牌區小卡切換修正、背景亮度與遮罩、圖示進場 | [Home.vue](../Client/src/Home.vue) 實作焦點卡、滑動、鍵盤切換及 IntersectionObserver。[isle.css](../Client/src/isle.css) 定義過場與版面。 |
-| 蜂巢選單 | 七格元件、資料與互動邏輯、篩選導向 | [Home.vue](../Client/src/Home.vue) 提供五種酒類、專欄與每日推薦。[Catalog.vue](../Client/src/Catalog.vue) 接續篩選、收藏與酒款詳情。 |
+| 蜂巢選單 | 七格元件、資料與互動邏輯、篩選導向 | [Home.vue](../Client/src/Home.vue) 顯示五種酒類、專欄與每日推薦。[Catalog.vue](../Client/src/Catalog.vue) 接續篩選與收藏，[BottleDetail.vue](../Client/src/BottleDetail.vue) 顯示酒款詳情。 |
 | 內容管理 | 貼文列表、分類操作介面與導覽連結 | [DeskController.cs](../Controllers/DeskController.cs) 與 [Razor 頁面](../Views/Desk) 處理編輯、排序、預覽、排程與下架。 |
 
 **進站流程的協作與重構**　原專題的年齡確認屬於團隊協作經驗，原始頁面與影片跳轉的提交由其他成員完成。本作品重新設計 [確認卡片](../Client/src/components/AgeGate.vue)、[黑熊果園](../Client/src/components/UnderAge.vue) 及 [進站流程](../Client/src/Entry.vue)，以站內互動取代外部影片。

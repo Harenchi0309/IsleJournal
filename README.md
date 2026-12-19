@@ -6,7 +6,7 @@ Vue 3 · Vite · ASP.NET Core 10 MVC · Bootstrap 5 · EF Core · SQLite
 
 [系統架構與 ER 圖](docs/architecture.md)　／　[API 與前台呼叫對照](docs/api.md)　／　[個人貢獻、素材與授權](docs/credits.md)　／　[整合測試](tests/local_flow.py)
 
-[技術決策](docs/decisions.md)　／　[圖片 404 與上傳驗證](docs/development-notes.md)　／　[Vue 拆分、文章查詢與分類重試](docs/stage-8.md)　／　[失效分類網址的除錯與 Code Review](docs/stage-9.md)
+[技術決策](docs/decisions.md)　／　[圖片 404 與上傳驗證](docs/development-notes.md)　／　[Vue 拆分、文章查詢與分類重試](docs/stage-8.md)　／　[失效分類網址的除錯與 Code Review](docs/stage-9.md)　／　[酒款搜尋、競態與 SQL 實測](docs/stage-10.md)
 
 ![嶼釀首頁，中央為霧嶺蒸餾所，下方五張小卡可切換酒廠](docs/screenshots/home.jpg)
 
@@ -49,7 +49,8 @@ Vue 3 · Vite · ASP.NET Core 10 MVC · Bootstrap 5 · EF Core · SQLite
 | 設計問題 | 實作選擇 | 程式入口 |
 | --- | --- | --- |
 | 進站前如何避免提前載入內容 | 確認後才掛載內容元件，保留原本路徑、查詢與錨點。預設只在分頁保留，勾選後記住 30 天 | [Entry.vue](Client/src/Entry.vue) · [ageChoice.js](Client/src/composables/ageChoice.js) |
-| 如何讓探索與篩選連貫 | Vue 計算推薦清單，圖鑑用網址保留條件，支援減少動態效果偏好 | [Home.vue](Client/src/Home.vue) · [Catalog.vue](Client/src/Catalog.vue) |
+| 首頁怎麼保留即時切換 | 後端先選出酒廠小卡、各類酒款與每日推薦。Vue 切換蜂巢時直接使用已載入的資料 | [HomeQuery.cs](Data/HomeQuery.cs) · [Home.vue](Client/src/Home.vue) |
+| 如何搜尋卡片沒顯示的製程 | EF Core 先篩選再分頁，僅回傳卡片欄位。Vue 保留網址條件，取消過期請求並忽略舊回應 | [BottleSearch.cs](Data/BottleSearch.cs) · [useCatalog.js](Client/src/composables/useCatalog.js) |
 | 如何防止排程發布後舊表單覆蓋新內容 | 排程以狀態和時間為更新條件，發布時遞增修訂編號，儲存時檢查版本 | [Journal.cs](Data/Journal.cs) · [DeskController.cs](Controllers/DeskController.cs) |
 | 下架如何影響文章和圖片 | 查詢時套用酒廠及商品的上架條件，保留原始關聯 | [Program.cs](Program.cs) · [CatalogController.cs](Controllers/CatalogController.cs) |
 | 如何處理上傳檔 | 先檢查格式與像素，解碼、轉正、縮圖，重新編碼成 JPEG | [Picture.cs](Data/Picture.cs) |
