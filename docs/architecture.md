@@ -78,11 +78,20 @@ erDiagram
         string ImageId
         int Revision
     }
+    CreateReceipts {
+        string Editor PK
+        string Operation PK
+        string RequestKey PK
+        string Fingerprint
+        int ResultId
+    }
     Images {
         string Id PK
         blob Bytes
     }
 ```
+
+[CreateReceipts](../Data/EditorWrite.cs) 的前三欄組成複合主鍵。Operation 決定 ResultId 指的是文章、酒廠或商品，因此沒有單一資料表外鍵。操作紀錄與新增資料一起提交，目前不自動清除。
 
 ## 編輯到發布
 
@@ -104,10 +113,10 @@ erDiagram
 
 [Picture.cs](../Data/Picture.cs)比對副檔名及實際格式，檢查檔案大小與像素上限，同時最多執行兩個解碼作業。圖片校正方向後長邊最多 2048 像素，透明處以白底呈現。資料庫只保存轉出的 JPEG。公開圖片端點會檢查是否仍有公開項目使用該圖，後台則可預覽已下架資料的照片。
 
-首次啟動由 [Sample.cs](../Data/Sample.cs)建立種子資料，[Upgrade.cs](../Data/Upgrade.cs)在交易內依 SQLite 的 `user_version` 升級至 V3。V1 升級針對預期的原始種子結構設計，遇到不同的酒廠、商品編號組合會中止。這套升級程式只適用於嶼釀的本機版本。
+首次啟動由 [Sample.cs](../Data/Sample.cs)建立種子資料，[Upgrade.cs](../Data/Upgrade.cs)在交易內依 SQLite 的 `user_version` 升級至 V4。V1 升級針對預期的原始種子結構設計，遇到不同的酒廠、商品編號組合會中止。這套升級程式只適用於嶼釀的本機版本。
 
 ## 驗證界線
 
-[整合測試](../tests/local_flow.py)在暫存目錄啟動 Release 版服務，用 HTTP 操作真實表單和 API。從新建的示範資料製造 V1、V2 測試資料庫，升級後比對既有欄位、外鍵和資料筆數。另驗證重新啟動、舊 Cookie、分類排序、草稿與到期排程、舊版表單、圖片更新和上下架連動。
+[整合測試](../tests/local_flow.py)在暫存目錄啟動 Release 版服務，用 HTTP 操作真實表單和 API。從新建的示範資料製造 V1、V2、V3 測試資料庫，升級後比對既有欄位、外鍵和資料筆數。另驗證重新啟動、舊 Cookie、分類排序、草稿與到期排程、舊版表單、圖片更新和上下架連動。
 
 [瀏覽器測試](../tests/entry_flow.cjs)涵蓋進站分流、確認前的請求、停用儲存、深層連結、減少動態效果、手機導覽、長標題及分類篩選。觸控手勢及音色仍需實機驗收。可從首頁依序測試小卡左右切換、SCROLL、七格蜂巢、圖鑑篩選與詳情返回。

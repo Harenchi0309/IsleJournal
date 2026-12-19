@@ -8,6 +8,8 @@ Vue 3 · Vite · ASP.NET Core 10 MVC · Bootstrap 5 · EF Core · SQLite
 
 [技術決策](docs/decisions.md)　／　[圖片 404 與上傳驗證](docs/development-notes.md)　／　[Vue 拆分與分類重試](docs/stage-8.md)　／　[失效網址除錯](docs/stage-9.md)　／　[搜尋與競態](docs/stage-10.md)　／　[卡片驗證與十萬筆搜尋實驗](docs/stage-11.md)
 
+[並行編輯與排程](docs/stage-12.md)　／　[資料庫故障、表單保留與重複提交](docs/stage-13.md)
+
 ![嶼釀首頁，中央為霧嶺蒸餾所，下方五張小卡可切換酒廠](docs/screenshots/home.jpg)
 
 ## 三分鐘看作品
@@ -55,13 +57,15 @@ Vue 3 · Vite · ASP.NET Core 10 MVC · Bootstrap 5 · EF Core · SQLite
 | 下架如何影響文章和圖片 | 查詢時套用酒廠及商品的上架條件，保留原始關聯 | [Program.cs](Program.cs) · [CatalogController.cs](Controllers/CatalogController.cs) |
 | 如何處理上傳檔 | 先檢查格式與像素，解碼、轉正、縮圖，重新編碼成 JPEG | [Picture.cs](Data/Picture.cs) |
 
-## 三個可以從測試追到程式碼的案例
+## 四個可以從測試追到程式碼的案例
+
+**兩次新增都回傳 302，怎麼知道資料只存了一次？** 在[重送測試](tests/http_duplicate_submits.py)中，先前同一份酒廠表單送兩次，連圖片都存了兩份。現在[後台儲存流程](Data/EditorWrite.cs)把操作紀錄、主資料與圖片放在同一筆交易。測試同時比對回傳 ID 和資料庫筆數，重啟後再送仍只有一間酒廠、一張圖片。獨立開啟的新表單各有自己的金鑰，仍能新增同名資料。[故障實驗與保留紀錄的取捨](docs/stage-13.md)
 
 **兩位編輯都讀到第 3 版，最後版本是 4，就代表沒有覆蓋嗎？** 在暫存模型移除 `[ConcurrencyCheck]` 後，兩次儲存都成功，第二個標題覆蓋第一個，版本仍然是 4。保留檢查時，第二次更新影響 0 筆，後台提示重新開啟文章。[第十二階段的 SQL 對照、排程競爭與換圖回滾](docs/stage-12.md)
 
 **酒精濃度為什麼只剩百分號？** 在 Chrome 模擬商品缺少 `abv` 時，圖鑑仍顯示六張卡片。我的第一版修正加入 `Number.isFinite(b.abv)`。經 AI 協助審查與整合，圖鑑和收藏現在共用 [isBottleCard](Client/src/api/isBottleCard.js)，依後台規則接受 0 到 100 的有限數值。收到不完整的卡片會顯示重試，避免收藏快取保留錯誤資料。[原始回答、修正過程與驗證](docs/stage-11.md)
 
-**為什麼暫緩導入全文搜尋？** 用十款示範酒建立十萬筆暫存資料後，現行搜尋能找到 50,000 款含「橡木」的酒，直接用 FTS5 trigram 的 `MATCH` 卻找不到任何一款。保留短詞原查詢可以解決這個案例，但還要維護異動同步和重建流程。網站沿用子字串搜尋。資料庫結構 V4 新增了[防重複提交紀錄](docs/stage-13.md)。候選索引及 FTS5 都只在[暫存實驗](docs/stage-11.md)中測試。
+**為什麼暫緩導入全文搜尋？** 用十款示範酒建立十萬筆暫存資料後，現行搜尋能找到 50,000 款含「橡木」的酒，直接用 FTS5 trigram 的 `MATCH` 卻找不到任何一款。保留短詞原查詢可以解決這個案例，但還要維護異動同步和重建流程。網站沿用子字串搜尋。候選索引及 FTS5 都只在[暫存實驗](docs/stage-11.md)中測試。
 
 ## 本機啟動
 
@@ -79,6 +83,7 @@ ISLE_DEMO=1 dotnet run --no-build -c Release
 - 只提供前台瀏覽時，省略 `ISLE_DEMO=1`。預設只監聽 `127.0.0.1:5186`，可用 `ISLE_PORT=5190` 更換連接埠。
 - 修改 Vue 後重新執行前端建置。Vite 與 Bootstrap 產物放在 `wwwroot/app/`，由同一個 ASP.NET Core 服務提供。
 - `Client/pnpm-workspace.yaml` 明確停用 esbuild 安裝腳本，建置使用鎖定的對應平台套件。安裝時請保留選用相依套件。
+- 已有舊版資料時，啟動前請先停機備份。新版啟動會自動[升級至 V4](Data/Upgrade.cs)，加入防重複提交的操作紀錄表。
 - 本機編輯會保留在 `App_Data/`。該目錄含資料庫、上傳圖片與 Data Protection 金鑰，已排除於 Git。示範登入直接授予編輯角色，**僅供本機展示**。公開部署前需另設正式身分驗證、HTTPS、權限管理與金鑰保護。
 
 ## 編輯操作
@@ -87,6 +92,7 @@ ISLE_DEMO=1 dotnet run --no-build -c Release
 - [分類管理](http://127.0.0.1:5186/desk/topics)可新增、改名、停用和排序。拖曳或用箭頭改變順序後按「儲存排序」。停用會隱藏相關文章，排程仍會執行。
 - 先在[酒廠管理](http://127.0.0.1:5186/desk/makers)填寫名稱、產區與介紹，再到[商品管理](http://127.0.0.1:5186/desk/bottles)指定酒廠、類別、濃度與容量。新增資料預設下架。自訂類別會出現在圖鑑，蜂巢保留固定的五種酒類入口。
 - 酒廠建議橫圖，商品建議直圖。每張 JPG、PNG 或 WebP 上限 5 MiB，單邊上限 8192 像素，總像素上限 2,000 萬。編輯未選圖會保留舊圖，替換或移除時刪除舊的上傳圖。
+- 若資料庫無法開啟，503 備援頁可複製送出的文字。先另開列表確認結果，避免重複新增。關閉頁面前請保存內容，圖片需重新選取。
 
 ## 驗證方式
 
@@ -99,6 +105,15 @@ ISLE_DEMO=1 dotnet run --no-build -c Release
 ```sh
 python3 tests/local_flow.py
 ```
+
+第十三階段另有兩組可獨立執行的 HTTP 回歸測試。完成 Release 建置後執行下列命令，測試會自行建立暫存資料庫與本機服務。
+
+```sh
+python3 -B tests/http_db_errors.py
+python3 -B tests/http_duplicate_submits.py
+```
+
+第一組驗證寫入鎖、交易中止和表單保留。第二組驗證重送、同碼異內容、故障回滾與重啟。另見[Chrome 斷線測試與保存期限實驗](docs/stage-13.md)。這些測試目前需手動執行。
 
 整合測試涵蓋舊版模擬資料升級、重啟、示範登入開關、表單防偽、分類排序、排程、舊版編輯衝突、上下架連動、圖片替換及無效檔案。詳細流程見[架構文件](docs/architecture.md)。
 
