@@ -93,3 +93,46 @@ RETURNING 1;
 六組都重新讀取資料庫，Revision 均為 4。排程先完成時，控制器捕捉例外並提示「文章已更新，請重新開啟以確認最新狀態。」人工先完成時，改期讓到期條件失效，另兩種操作讓狀態條件失效，排程回傳 0 且沒有例外。每次在 12:00:02 再執行一次發布檢查也都更新 0 筆。
 
 先完成 .NET 10 建置，再從專案根目錄執行 `python3 -B tests/publisher_editor.py` 重跑。
+
+## 12.5　兩位編輯同時換圖，舊圖會不會被誤刪？
+
+AI 在各自的暫存 SQLite 中直接呼叫 [CatalogController](../Controllers/CatalogController.cs) 的 Save 或 Listing。兩個獨立 DbContext 都讀到版本 3，等雙方完成表單檢查與必要的圖片處理，停在 SaveChangesAsync 寫入前，再放行 A，等 A 提交後放行 B。這是可重現的交錯儲存，未測 HTTP 或同時爭用寫入鎖。
+
+初始圖片為綠色，A、B 上傳同名的紅色和藍色合成 PNG，經 [Picture.Read](../Data/Picture.cs) 產生各自的 ID 與 JPEG。每次另開 DbContext 核對名稱、版本、上架狀態、公開商品筆數、圖片 ID、資料表筆數與 JPEG 位元組。
+
+| A 先提交 | B 隨後嘗試 | 最後上架狀態 | Images 最後內容 |
+| --- | --- | --- | --- |
+| 編輯名稱 | 編輯名稱 | 上架 | 原圖 1 張 |
+| 換圖 | 換圖 | 上架 | A 的新圖 1 張 |
+| 重設圖片 | 換圖 | 上架 | 0 張，ImageId 為 NULL |
+| 換圖 | 重設圖片 | 上架 | A 的新圖 1 張 |
+| 下架 | 換圖 | 下架 | 原圖 1 張 |
+| 換圖 | 下架 | 上架 | A 的新圖 1 張 |
+
+商品和酒廠各測六組。全部由 A 成功，目標資料的 Revision 從 3 變成 4，另一筆關聯資料仍是 3。B 都觸發 DbUpdateConcurrencyException，控制器捕捉後提示「資料已變動，請重新開啟最新版本再操作。」沒有 B 的新圖殘留。
+
+### 衝突可能出現在不同的 SQL
+
+雙方都換商品圖片時，B 的第一條更新仍要求版本 3，影響零筆。這次 EF Core 尚未送出 B 的圖片刪除與新增。
+
+```sql
+UPDATE "Bottles" SET "ImageId" = @p0, "Name" = @p1, "Revision" = @p2
+WHERE "Id" = @p3 AND "Revision" = @p4
+RETURNING 1;
+```
+
+酒廠的命令順序不同。以下是 A 下架酒廠、B 換圖時，B 在同一交易內實際送出的命令。參數各自綁定。
+
+```sql
+DELETE FROM "Images"
+WHERE "Id" = @p0
+RETURNING 1;
+
+UPDATE "Makers" SET "ImageId" = @p0, "Name" = @p1, "Revision" = @p2
+WHERE "Id" = @p3 AND "Revision" = @p4
+RETURNING 1;
+```
+
+此時舊圖仍在，B 先刪除舊圖，再因酒廠版本不符而失敗。紀錄只有 TransactionStarted 和 TransactionDisposed，沒有 TransactionCommitted。重新讀取後，原圖 ID 與位元組都保留，確認刪除沒有生效。若 A 已換掉舊圖，B 的 DELETE 就找不到舊圖，例外對應的實體是 CatalogImage，尚未執行酒廠更新。
+
+版本檢查阻擋舊資料，交易讓同一次儲存的圖片與主資料一起成功或失敗。命令順序是這次觀察到的結果，測試主要驗證儲存結果。完成 .NET 10 建置後可執行 `python3 -B tests/catalog_concurrency.py` 重跑[實驗](../tests/catalog_concurrency.py)。
