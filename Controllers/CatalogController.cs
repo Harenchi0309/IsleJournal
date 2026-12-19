@@ -12,12 +12,14 @@ public record CatalogRow(int Id, string Name, string Detail, string Category, bo
 public class CatalogForm
 {
     [Range(0,int.MaxValue)] public int Id { get; set; }
+    public Guid IdempotencyKey { get; set; }
     public int Revision { get; set; }
     [Required(ErrorMessage = "請填寫名稱。"), StringLength(60)] public string Name { get; set; } = "";
     [StringLength(90)] public string? English { get; set; }
     [Required(ErrorMessage = "請填寫介紹。"), StringLength(500)] public string Description { get; set; } = "";
     [Range(0,7)] public int Photo { get; set; }
     public bool Listed { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore]
     public IFormFile? Upload { get; set; }
     public bool ResetImage { get; set; }
     [StringLength(60)] public string? Region { get; set; }
@@ -72,7 +74,7 @@ public class CatalogController(Journal db) : Controller
     [HttpGet("{section:regex(^(makers|bottles)$)}/edit/{id:int?}")]
     public async Task<IActionResult> Edit(int id=0)
     {
-        if (id == 0) return await Editor(new CatalogForm { Photo=IsMaker?4:0 });
+        if (id == 0) return await Editor(new CatalogForm { IdempotencyKey=Guid.NewGuid(), Photo=IsMaker?4:0 });
         if (IsMaker)
         {
             var m = await db.Makers.FindAsync(id);
@@ -110,6 +112,8 @@ public class CatalogController(Journal db) : Controller
     [RequestSizeLimit(6*1024*1024)]
     public async Task<IActionResult> Save(CatalogForm form, CancellationToken ct)
     {
+        if (form.Id == 0 && form.IdempotencyKey == Guid.Empty)
+            ModelState.AddModelError("", "缺少有效的新增識別碼，請複製內容並重新開啟表單。");
         Maker? maker=null;
         Bottle? bottle=null;
         if (form.Id!=0)
@@ -144,6 +148,9 @@ public class CatalogController(Journal db) : Controller
         if(oldImage!=null && oldImage!=imageId && await db.Images.FindAsync(oldImage) is CatalogImage old)
             db.Images.Remove(old);
 
+        CreateOperation? create = null;
+        var imageHash = form.Id == 0 && image != null
+            ? Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(image.Bytes)) : null;
         static string Clean(string? value) => value?.Trim() ?? "";
         if(IsMaker)
         {
@@ -152,7 +159,11 @@ public class CatalogController(Journal db) : Controller
                 Ingredient=Clean(form.Ingredient), Technique=Clean(form.Technique),
                 ImageId=imageId, Listed=form.Listed, Revision=form.Revision+1
             };
-            if(maker==null) db.Makers.Add(item);
+            if (maker == null)
+            {
+                db.Makers.Add(item);
+                create = CreateOperation.From(form.IdempotencyKey, "maker", new { form, imageHash }, () => item.Id);
+            }
             else db.Entry(maker).CurrentValues.SetValues(item);
         }
         else
@@ -164,10 +175,14 @@ public class CatalogController(Journal db) : Controller
                 Finish=Clean(form.Finish), Pairing=Clean(form.Pairing), Label=bottle?.Label,
                 ImageId=imageId, Listed=form.Listed, Revision=form.Revision+1
             };
-            if(bottle==null) db.Bottles.Add(item);
+            if (bottle == null)
+            {
+                db.Bottles.Add(item);
+                create = CreateOperation.From(form.IdempotencyKey, "bottle", new { form, imageHash }, () => item.Id);
+            }
             else db.Entry(bottle).CurrentValues.SetValues(item);
         }
-        return await Persist(EntityName+"已儲存。", form, oldImage, bottle?.Label);
+        return await Persist(EntityName+"已儲存。", form, oldImage, bottle?.Label, create);
     }
 
     [HttpPost("{section:regex(^(makers|bottles)$)}/listing")]
@@ -203,9 +218,9 @@ public class CatalogController(Journal db) : Controller
     }
 
     private async Task<IActionResult> Persist(string message, CatalogForm? form = null,
-        string? imageId = null, int? label = null)
+        string? imageId = null, int? label = null, CreateOperation? create = null)
     {
-        var error = await EditorWrite.Save(db, HttpContext, ConflictMessage);
+        var error = await EditorWrite.Save(db, HttpContext, ConflictMessage, create);
         if (error != null && form != null) return await Redisplay(form, imageId, label, error);
         return Notice(error ?? message);
     }

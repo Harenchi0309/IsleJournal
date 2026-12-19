@@ -13,6 +13,7 @@ public class StoryForm
 {
     public int Id { get; set; }
     public bool Published { get; set; }
+    public Guid IdempotencyKey { get; set; }
     public int Revision { get; set; }
     [Required, StringLength(80)] public string Title { get; set; } = "";
     [Required, StringLength(180)] public string Summary { get; set; } = "";
@@ -122,7 +123,7 @@ public class DeskController(Journal db, TimeProvider clock, IConfiguration setti
     [HttpGet("edit/{id:int?}")]
     public async Task<IActionResult> Edit(int id = 0)
     {
-        if (id == 0) return await Editor(new StoryForm());
+        if (id == 0) return await Editor(new StoryForm { IdempotencyKey = Guid.NewGuid() });
         var s = await db.Stories.FindAsync(id);
         if (s == null) return NotFound();
 
@@ -144,6 +145,8 @@ public class DeskController(Journal db, TimeProvider clock, IConfiguration setti
     [HttpPost("save")]
     public async Task<IActionResult> Save(StoryForm form, string actionType)
     {
+        if (form.Id == 0 && form.IdempotencyKey == Guid.Empty)
+            ModelState.AddModelError("", "缺少有效的新增識別碼，請複製內容並重新開啟表單。");
         var story = form.Id == 0 ? new Story { Title = "", Summary = "", Body = "" }
             : await db.Stories.FindAsync(form.Id);
         if (story == null) return NotFound();
@@ -180,7 +183,10 @@ public class DeskController(Journal db, TimeProvider clock, IConfiguration setti
         story.DueUtc = due;
         if (!form.Published) story.PublishedUtc = story.Stage == Stage.Published ? now : null;
         story.Revision++;
-        return await Persist("文章已儲存。", form);
+        var create = form.Id == 0
+            ? CreateOperation.From(form.IdempotencyKey, "story", new { form, actionType }, () => story.Id)
+            : null;
+        return await Persist("文章已儲存。", form, create);
     }
 
     [HttpPost("withdraw")]
@@ -202,9 +208,10 @@ public class DeskController(Journal db, TimeProvider clock, IConfiguration setti
         return Editor(form);
     }
 
-    private async Task<IActionResult> Persist(string message, StoryForm? form = null)
+    private async Task<IActionResult> Persist(string message, StoryForm? form = null,
+        CreateOperation? create = null)
     {
-        var error = await EditorWrite.Save(db, HttpContext, ConflictMessage);
+        var error = await EditorWrite.Save(db, HttpContext, ConflictMessage, create);
         if (error != null && form != null) return await RedisplayStory(form, error);
         return Notice(error ?? message);
     }

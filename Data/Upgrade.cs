@@ -9,7 +9,20 @@ internal static class Upgrade
     public static async Task Apply(Journal db, DateTime now)
     {
         var version = await db.Database.SqlQueryRaw<int>("PRAGMA user_version").ToListAsync();
-        if (version.Single() >= 3) return;
+        if (version.Single() >= 4) return;
+        if (version.Single() < 3) await UpgradeToV3(db, now, version.Single());
+        await db.Database.ExecuteSqlRawAsync("""
+            CREATE TABLE CreateReceipts (
+                Editor TEXT NOT NULL, Operation TEXT NOT NULL, RequestKey TEXT NOT NULL,
+                Fingerprint TEXT NOT NULL, ResultId INTEGER NOT NULL,
+                PRIMARY KEY (Editor, Operation, RequestKey)
+            );
+            PRAGMA user_version = 4;
+            """);
+    }
+
+    private static async Task UpgradeToV3(Journal db, DateTime now, int version)
+    {
         var columns = await db.Database.SqlQueryRaw<string>(
             "SELECT name FROM pragma_table_info('Makers')").ToListAsync();
         // V1 seed expansion reads full EF entities, so add the latest fields first.
@@ -25,7 +38,7 @@ internal static class Upgrade
                 CREATE TABLE Images (Id TEXT NOT NULL PRIMARY KEY, Bytes BLOB NOT NULL);
                 """);
         }
-        if (version.Single() < 2) await AddEdition(db, now);
+        if (version < 2) await AddEdition(db, now);
         await db.Database.ExecuteSqlRawAsync("PRAGMA user_version = 3");
     }
 

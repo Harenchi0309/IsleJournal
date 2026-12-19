@@ -10,6 +10,7 @@
 </div>
 <form id="editor" method="post" action="/desk/save" asp-antiforgery="true">
   <div asp-validation-summary="All" class="text-danger" role="alert"></div>
+  @if (Model.Id == 0) { <input type="hidden" asp-for="IdempotencyKey"/> }
   <input type="hidden" asp-for="Id"/><input type="hidden" asp-for="Revision"/>
   <div class="row g-4">
     <div class="col-xl-8">

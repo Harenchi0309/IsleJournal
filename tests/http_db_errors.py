@@ -29,6 +29,10 @@ class Editor:
         assert self.send('/desk/login', {})[0] == 302
         self.token = self.read_token('/desk/edit')
 
+    def creation_key(self, path):
+        with self.client.open(flow.BASE + path, timeout=10) as response:
+            return flow.creation_key(response.read().decode())
+
     def read_token(self, path):
         with self.client.open(flow.BASE + path, timeout=10) as response:
             return re.search('name="__RequestVerificationToken"[^>]*value="([^"]+)"',
@@ -51,6 +55,7 @@ class Editor:
         except HTTPError as error:
             response = error
         with response:
+            self.headers = response.headers
             return response.code, response.headers.get('Location'), response.read().decode()
 
     def post(self, case, path, form):
@@ -76,7 +81,7 @@ def run(folder):
             closing(sqlite3.connect(folder/'App_Data/journal.db')) as db:
         def snapshot():
             return [db.execute('SELECT * FROM '+table+' ORDER BY Id').fetchall()
-                    for table in ('Topics','Stories','Bottles','Makers','Images')]
+                    for table in ('Topics','Stories','Bottles','Makers','Images')] + [db.execute('SELECT * FROM CreateReceipts').fetchall()]
 
         original = snapshot()
         rev = db.execute('SELECT Revision FROM Bottles WHERE Id=5').fetchone()[0]
@@ -97,6 +102,8 @@ def run(folder):
             (Editor(), '/desk/makers/save', dict(Id=1, Revision=maker_rev, Name='測試酒廠',
                                                  Description='保留酒廠介紹', Region='山區', upload_image=True)),
             (Editor(), '/desk/withdraw', dict(id=story_id, revision=story_rev))])
+        for client, index, path in [(story, 1, '/desk/edit'), (cases[5][0], 5, '/desk/bottles/edit')]:
+            cases[index][2]['IdempotencyKey'] = client.creation_key(path)
         duplicate = db.execute('SELECT Name FROM Topics WHERE Id=2').fetchone()[0]
         assert '唯一' in topic.post('duplicate', cases[0][1], dict(cases[0][2], name=duplicate))[1]
         assert '資料已變動' in bottle.post('stale', cases[2][1], dict(cases[2][2], revision=rev+1))[1]
@@ -109,6 +116,8 @@ def run(folder):
                 if expected == '儲存失敗':
                     assert re.search(r'查詢編號 \S+', message)
             pages = [result[2] for result in results]
+            for index in (1, 5):
+                assert flow.creation_key(pages[index]) == cases[index][2]['IdempotencyKey']
             assert 'value="新的測試分類"' in pages[0]
             assert all(value in pages[1] for value in ('測試文章','摘要','測試內文'))
             assert re.findall(r'data-id="(\d+)"', pages[3]) == list(map(str, order))

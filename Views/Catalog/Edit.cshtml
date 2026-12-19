@@ -11,6 +11,7 @@
 </div>
 <form method="post" id="catalogEditor" enctype="multipart/form-data" asp-antiforgery="true" action="@root/save">
   <div asp-validation-summary="All" class="text-danger" role="alert"></div>
+  @if (Model.Id == 0) { <input type="hidden" asp-for="IdempotencyKey"/> }
   <input type="hidden" asp-for="Id"/><input type="hidden" asp-for="Revision"/>
   <div class="row g-4">
     <div class="col-lg-7 col-xl-8">

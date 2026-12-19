@@ -1,4 +1,4 @@
-"""Characterize duplicate POSTs, using a disposable Release server and SQLite file."""
+"""Verify idempotent POSTs, using a disposable Release server and SQLite file."""
 import html
 import os
 import sqlite3
@@ -19,8 +19,13 @@ def pair(editor, label, page, path, form, *, replay=False, simultaneous=False, s
     tabs[0].token = editor.read_token(page)
     tabs[1].token = tabs[0].token if replay else editor.read_token(page)
     forms = [form, second or form]
+    create = path.endswith('/save') and not form.get('Id')
+    if create:
+        key = editor.creation_key(page)
+        forms = [dict(form, IdempotencyKey=key),
+                 dict(form, IdempotencyKey=key if replay else editor.creation_key(page))]
     if replay and not simultaneous:
-        results = [tab.send(path, form) for tab in tabs]
+        results = [tab.send(path, payload) for tab, payload in zip(tabs, forms)]
     else:
         barrier = Barrier(2, timeout=10)
 
@@ -34,6 +39,10 @@ def pair(editor, label, page, path, form, *, replay=False, simultaneous=False, s
     statuses = [result[0] for result in results]
     print(label, statuses)
     assert all(code in (200, 302) for code in statuses)
+    if create:
+        ids = [tab.headers['X-Created-Id'] for tab in tabs]
+        assert all(ids) and (ids[0] == ids[1]) == replay
+        assert sum(tab.headers.get('Idempotency-Replayed') == 'true' for tab in tabs) == int(replay)
     return statuses, [html.unescape(body) for _, _, body in results]
 
 
@@ -51,7 +60,7 @@ def run(folder):
             rows = db.execute('SELECT Id, Revision FROM Stories WHERE Title=? ORDER BY Id',
                               (title,)).fetchall()
             print('  story IDs and revisions', rows)
-            assert codes == [302, 302] and len(rows) == 2 and all(r == 1 for _, r in rows)
+            assert codes == [302, 302] and len(rows) == (1 if replay else 2) and all(r == 1 for _, r in rows)
 
         story_id, revision = rows[0]
         edit = dict(draft, Id=story_id, Revision=revision, Title='跨頁草稿', Body='分頁 A')
@@ -70,6 +79,10 @@ def run(folder):
         print('  bottle IDs', bottles)
         assert codes == [302, 302] and len(bottles) == 2
 
+        codes, _ = pair(editor, 'same key product', '/desk/bottles/edit', '/desk/bottles/save',
+                        dict(product, Name='同碼商品'), replay=True, simultaneous=True)
+        assert codes == [302, 302]
+        assert db.execute('SELECT count(*) FROM Bottles WHERE Name=?', ('同碼商品',)).fetchone() == (1,)
         maker = dict(Name='重送酒廠', Description='說明', Region='山區', upload_image=True)
         codes, _ = pair(editor, 'maker + image', '/desk/makers/edit', '/desk/makers/save',
                         maker, replay=True)
@@ -77,13 +90,47 @@ def run(folder):
                                JOIN Images i ON m.ImageId=i.Id WHERE m.Name=?""",
                             (maker['Name'],)).fetchone()
         print('  makers and images', counts)
-        assert codes == [302, 302] and counts == (2, 2)
+        assert codes == [302, 302] and counts == (1, 1)
 
         topic = dict(name='同名分類', position=9, active='true')
         codes, pages = pair(editor, 'unique topic', '/desk/topics', '/desk/topic', topic)
         assert sorted(codes) == [200, 302] and '分類名稱需唯一' in pages[codes.index(200)]
         assert db.execute('SELECT count(*) FROM Topics WHERE Name=?', (topic['name'],)).fetchone() == (1,)
-        print('PASS baseline reproduced, duplicate creates expected')
+        for key in ('', 'invalid', '00000000-0000-0000-0000-000000000000'):
+            status, _, body = editor.send('/desk/save', dict(draft, IdempotencyKey=key, Title='無效金鑰'))
+            assert status == 200 and '新增識別碼' in html.unescape(body)
+        assert not db.execute('SELECT 1 FROM Stories WHERE Title=?', ('無效金鑰',)).fetchone()
+
+        def snapshot():
+            return [db.execute('SELECT * FROM '+table).fetchall()
+                    for table in ('Makers', 'Images', 'CreateReceipts')]
+
+        before = snapshot()
+        retry = dict(maker, Name='回滾測試', IdempotencyKey=editor.creation_key('/desk/makers/edit'))
+        path = '/desk/makers/save'
+        db.execute('''CREATE TRIGGER fail_result BEFORE UPDATE OF ResultId ON CreateReceipts
+                      BEGIN SELECT RAISE(ABORT, 'rollback_test'); END''')
+        status, _, body = editor.send(path, retry)
+        assert status == 200 and '儲存失敗' in html.unescape(body)
+        assert flow.creation_key(body) == retry['IdempotencyKey'] and snapshot() == before
+        db.execute('DROP TRIGGER fail_result')
+        assert editor.send(path, retry)[0] == 302
+        saved_id = editor.headers['X-Created-Id']
+        after = snapshot()
+        assert all(len(a) == len(b)+1 for a,b in zip(after, before))
+        for modified in (dict(retry, Name='改名'), dict(retry, upload_image=False)):
+            status, _, body = editor.send(path, modified)
+            assert status == 409 and '已送出其他內容' in html.unescape(body)
+            assert snapshot() == after
+        print('PASS invalid keys, late failure rollback, retry, content/image conflict')
+
+    with (folder/'restart.log').open('w') as log, flow.server(folder, sql_log=log):
+        editor = Editor()
+        assert editor.send(path, retry)[0] == 302
+        assert editor.headers['X-Created-Id'] == saved_id and editor.headers['Idempotency-Replayed'] == 'true'
+        with closing(sqlite3.connect(folder/'App_Data/journal.db')) as db:
+            assert snapshot() == after
+        print('PASS replay after restart, same ID, no duplicate image')
 
 
 if __name__ == '__main__':

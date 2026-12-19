@@ -558,6 +558,10 @@ def bottle_ids_flow(folder):
     print(f'PASS: by-ids {queries} single-query batches, 1 empty and {len(invalid)} invalid without SQL')
 
 
+def creation_key(page):
+    return re.search('name="IdempotencyKey"[^>]*value="([^"]+)"', page)[1]
+
+
 def editor_flow():
     assert len(api('bottles')) == 10 and len(api('makers')) == 7
     assert api('bottles/5')['volume']==700 and api('makers/3')['english']=='MIST RIDGE'
@@ -578,7 +582,7 @@ def editor_flow():
     assert [t['id'] for t in api('topics')]==[3,2,1]
     request('/desk/reorder',{**csrf,'ids':[1,1,2]})
     assert [t['id'] for t in api('topics')]==[3,2,1]
-    payload=dict(csrf,Title='測試甲',Summary='摘要',Body='## 小標\n測試內文',Photo=7,
+    payload=dict(csrf,IdempotencyKey=creation_key(request('/desk/edit')),Title='測試甲',Summary='摘要',Body='## 小標\n測試內文',Photo=7,
                  TopicId=1,BottleId=5,actionType='draft')
     assert '/desk/edit/8' in request('/desk/save',payload)
     request('/api/stories/8',status=404)
@@ -633,7 +637,7 @@ def catalog_flow():
     request('/desk/login',token('/desk/login'))
     assert '酒廠管理' in request('/desk/makers')
     csrf=token('/desk/makers/edit')
-    maker=dict(csrf,Name='山城酒廠',Description='測試介紹',Region='山城',Listed='true')
+    maker=dict(csrf,IdempotencyKey=creation_key(request('/desk/makers/edit')),Name='山城酒廠',Description='測試介紹',Region='山城',Listed='true')
     image=(ROOT/'wwwroot/images/journal.jpg').read_bytes()
     for filename,data in [('bad.png',b'not a png'),('bad.svg',image),('bad.png',image),('big.jpg',bytes(5242881))]:
         assert 'validation-summary-errors' in upload('/desk/makers/save',maker,filename,data)
@@ -646,7 +650,7 @@ def catalog_flow():
     request('/desk/makers/save',maker)
     assert api('makers/8')['name']=='山城新酒廠'
     assert '山城新酒廠' in request('/desk/makers/edit/8')
-    product=dict(csrf,Name='測試酒',Kind='清酒',Volume=720,Abv='12.5',Description='介紹',MakerId=8,Listed='false')
+    product=dict(csrf,IdempotencyKey=creation_key(request('/desk/bottles/edit')),Name='測試酒',Kind='清酒',Volume=720,Abv='12.5',Description='介紹',MakerId=8,Listed='false')
     assert 'validation-summary-errors' in request('/desk/bottles/save',dict(product,MakerId=9999))
     assert '測試酒' in upload('/desk/bottles/save',product,'bottle.png',(ROOT/'wwwroot/images/bottles.png').read_bytes())
     request('/api/bottles/11',status=404)
@@ -691,15 +695,19 @@ def catalog_flow():
 
 
 def old_schema(seed, folder, version):
-    """Build disposable V1/V2 fixtures entirely from the test's own seed."""
+    """Build disposable V1/V2/V3 fixtures entirely from the test's own seed."""
     (folder/'App_Data').mkdir(parents=True)
     (folder/'wwwroot').symlink_to(ROOT/'wwwroot',target_is_directory=True)
     target = folder/'App_Data/journal.db'
     with closing(sqlite3.connect(seed)) as source, closing(sqlite3.connect(target)) as db:
         source.backup(db)
-        db.execute('DROP TABLE Images')
+        db.execute('DROP TABLE CreateReceipts')
+        if version < 3:
+            db.execute('DROP TABLE Images')
         fields = {'Makers': ['Listed','ImageId','Revision'],
                   'Bottles': ['Listed','ImageId','Revision']}
+        if version == 3:
+            fields = {}
         if version == 1:
             db.executescript("""
                 DELETE FROM Stories WHERE Id > 4;
@@ -724,11 +732,12 @@ def old_schema(seed, folder, version):
         assert len(api('stories')) == 7 and len(api('makers')) == 7 and len(api('bottles')) == 10
         assert api('stories/1')['title'] == '保留自訂標題'
     with closing(sqlite3.connect(target)) as db:
-        assert db.execute('PRAGMA user_version').fetchone() == (3,)
+        assert db.execute('PRAGMA user_version').fetchone() == (4,)
+        assert db.execute('SELECT count(*) FROM CreateReceipts').fetchone() == (0,)
         assert not db.execute('PRAGMA foreign_key_check').fetchall()
         for query, rows in original.items():
             assert db.execute(query).fetchmany(len(rows)) == rows, query
-    print(f'PASS: generated V{version} to V3 migration preserved original records')
+    print(f'PASS: generated V{version} to V4 migration preserved original records')
 
 
 def main():
@@ -754,6 +763,7 @@ def main():
         print('PASS: demo disabled and Bootstrap available')
         seed = fresh/'App_Data/journal.db'
         old_schema(seed, folder/'v1', 1)
+        old_schema(seed, folder/'v3', 3)
         latest = folder/'v2'
         old_schema(seed, latest, 2)
         with server(latest):
