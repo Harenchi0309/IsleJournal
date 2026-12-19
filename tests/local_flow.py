@@ -91,6 +91,70 @@ def sql_by_request(log, path):
     return commands
 
 
+def home_flow(folder):
+    folder.mkdir()
+    (folder / 'wwwroot').symlink_to(ROOT / 'wwwroot', target_is_directory=True)
+    log = folder / 'commands.jsonl'
+    kinds = ('威士忌', '琴酒', '清酒', '葡萄酒', '啤酒')
+    expected_counts = []
+
+    def check():
+        # Reproduce the original Vue selection using the legacy public lists.
+        makers = api('makers')
+        maker_names = {m['id']: m['name'] for m in makers}
+        maker_fields = ('id', 'name', 'english', 'description', 'photo', 'imageId')
+        fields = ('id', 'name', 'kind', 'abv', 'photo', 'label', 'imageId', 'english', 'notes')
+        cards = [{**{key: b[key] for key in fields}, 'makerName': maker_names[b['makerId']]}
+                 for b in api('bottles')]
+        day = int((time.time() + 8 * 3600) // 86400)
+        home = api('home')
+        last_day = int((time.time() + 8 * 3600) // 86400)
+        assert set(home) == {'makers', 'byKind', 'daily'}
+        assert home['makers'] == [{key: m[key] for key in maker_fields} for m in makers[:5]]
+        assert home['byKind'] == {kind: [b for b in cards if b['kind'] == kind][:2] for kind in kinds}
+        count = len(cards)
+        # A request may cross midnight in Taiwan.
+        assert any(home['daily'] == [cards[(d + i) % count] for i in range(min(2, count))]
+                   for d in (day, last_day))
+        expected_counts.append(3 if not count else 5 if count > 1 and home['daily'][-1] == cards[0] else 4)
+        return home
+
+    with log.open('w') as output, server(folder, demo=False, sql_log=output):
+        assert len(check()['makers']) == 5
+        with closing(sqlite3.connect(folder / 'App_Data/journal.db')) as db:
+            with db:
+                db.execute("UPDATE Bottles SET Kind = '琴酒', MakerId = 1, ImageId = 'test-image' WHERE Id = 1")
+            promoted = check()
+            assert promoted['byKind']['琴酒'][0]['id'] == 1
+            assert 1 not in [m['id'] for m in promoted['makers']]
+            with db:
+                db.execute('UPDATE Bottles SET Listed = 0 WHERE Id NOT IN (1, 3)')
+                db.execute("UPDATE Bottles SET Kind = '自訂' WHERE Id = 3")
+            assert {b['id'] for b in check()['daily']} == {1, 3}
+            with db:
+                db.execute('UPDATE Bottles SET Listed = 0 WHERE Id = 1')
+            single = check()
+            assert [b['id'] for b in single['daily']] == [3] and not any(single['byKind'].values())
+            with db:
+                db.execute('UPDATE Makers SET Listed = 0 WHERE Id = 1')
+            assert check()['daily'] == []
+            with db:
+                db.execute('UPDATE Makers SET Listed = 0')
+            assert check()['makers'] == []
+
+    commands = list(sql_by_request(log, '/api/home').values())
+    assert [len(group) for group in commands] == expected_counts
+    for makers, groups, count, *daily in commands:
+        assert 'LIMIT' in makers and 'ORDER BY' in makers
+        assert 'ROW_NUMBER() OVER(PARTITION BY' in groups and '"row" <= 2' in groups
+        assert 'COUNT(*)' in count
+        assert all('LIMIT' in sql and 'ORDER BY' in sql for sql in daily)
+        assert not daily or 'OFFSET' in daily[0]
+        for sql in [makers, groups, *daily]:
+            assert not any(field in sql for field in ('"Revision"', '"Process"', '"History"', '"Bytes"'))
+    print('PASS: home slides, five top-two groups, daily rotation, custom, hidden, single and empty, bounded SQL')
+
+
 def story_detail_flow(folder):
     folder.mkdir()
     (folder / 'wwwroot').symlink_to(ROOT / 'wwwroot', target_is_directory=True)
@@ -672,6 +736,7 @@ def main():
         raise RuntimeError('Tests require Python assertions enabled')
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
+        home_flow(folder / 'home')
         story_detail_flow(folder / 'story-detail')
         maker_detail_flow(folder / 'maker-detail')
         bottle_detail_flow(folder / 'bottle-detail')

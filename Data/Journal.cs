@@ -73,6 +73,10 @@ public class Journal(DbContextOptions<Journal> options) : DbContext(options)
 {
     public DbSet<CatalogImage> Images => Set<CatalogImage>();
     public IQueryable<Maker> PublicMakers => Makers.AsNoTracking().Where(m => m.Listed);
+    internal IOrderedQueryable<Maker> OrderedMakers => PublicMakers
+        .OrderByDescending(m => m.Id > 7 ? m.Id : 0)
+        .ThenByDescending(m => m.Id >= 3)
+        .ThenBy(m => m.Id);
     internal IQueryable<BottleWithMaker> PublicCatalog =>
         from b in Bottles.AsNoTracking()
         join m in PublicMakers on b.MakerId equals m.Id

@@ -1,11 +1,19 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, toRef } from 'vue'
 import Photo from './Photo.vue'
 import BottleCard from './BottleCard.vue'
-const props = defineProps({ makers: Array, bottles: Array, stories: Array })
-const slides = computed(() => props.makers.slice(0, 5))
+const props = defineProps({
+  makers: { type: Array, required: true },
+  byKind: { type: Object, required: true },
+  daily: { type: Array, required: true },
+  stories: { type: Array, required: true }
+})
+const slides = toRef(props, 'makers')
 const position = ref(0)
-const current = computed(() => ((position.value % slides.value.length) + slides.value.length) % slides.value.length)
+const current = computed(() => {
+  const count = slides.value.length
+  return count ? ((position.value % count) + count) % count : 0
+})
 const steps = computed(() => {
   const count = slides.value.length
   return Array.from({length:count}, (_,i) => i-Math.floor((count-1)/2))
@@ -33,13 +41,7 @@ const modes = [
 ]
 const active = ref(1)
 const kind = computed(() => modes[active.value][2])
-const picks = computed(() => {
-  if (active.value === 2) {
-    const day = Math.floor((Date.now() + 8*3600000) / 86400000)
-    return props.bottles.map((_,i,a) => a[(i+day)%a.length]).slice(0,2)
-  }
-  return props.bottles.filter(b => b.kind === kind.value).slice(0,2)
-})
+const picks = computed(() => active.value === 2 ? props.daily : props.byKind[kind.value] ?? [])
 const divider = ref(null), grid = ref(null)
 let observer
 onMounted(() => {
@@ -106,7 +108,7 @@ onUnmounted(() => observer?.disconnect())
           </template>
           <div v-else class="cards mini">
             <p v-if="!picks.length">此分類暫無上架商品。</p>
-            <BottleCard v-for="b in picks" :key="b.id" :bottle="b" :makers="makers"/>
+            <BottleCard v-for="b in picks" :key="b.id" :bottle="b" />
             <div class="single" v-if="picks.length===1">
               <small>{{ picks[0].english }}</small><p>{{ picks[0].notes }}</p>
               <a :href="'/bottles/'+picks[0].id">查看酒款 ↗</a>

@@ -61,6 +61,7 @@ app.UseAuthorization();
 app.MapControllers();
 
 var api = app.MapGroup("/api");
+api.MapGet("/home", HomeQuery.GetHome);
 api.MapGet("/topics", (Journal db) => db.Topics.AsNoTracking()
     .Where(t => t.Active).OrderBy(t => t.Position).ThenBy(t => t.Id)
     .Select(t => new { t.Id, t.Name }).ToListAsync());
@@ -98,7 +99,7 @@ api.MapGet("/bottles/kinds", (Journal db, CancellationToken ct) => db.PublicBott
     .Distinct()
     .OrderBy(kind => kind)
     .ToListAsync(ct));
-api.MapGet("/makers", (Journal db) => db.PublicMakers.OrderByDescending(m => m.Id > 7 ? m.Id : 0).ThenByDescending(m => m.Id >= 3).ThenBy(m => m.Id).ToListAsync());
+api.MapGet("/makers", (Journal db) => db.OrderedMakers.ToListAsync());
 api.MapGet("/makers/{id:int}/detail", MakerDetail.GetDetail);
 
 api.MapGet("/bottles/{id:int}", async (Journal db, int id) =>

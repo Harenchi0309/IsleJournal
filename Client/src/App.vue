@@ -34,7 +34,15 @@ onMounted(async () => {
     <p>{{ failure || '嶼釀　·　載入中' }}</p><a v-if="failure" class="outline" href="/">回首頁</a>
   </div>
   <template v-else>
-    <Home v-if="!section" :makers="page.makers" :bottles="page.bottles" :stories="page.stories"><BrandHeader/></Home>
+    <Home
+      v-if="!section"
+      :makers="page.makers"
+      :by-kind="page.byKind"
+      :daily="page.daily"
+      :stories="page.stories"
+    >
+      <BrandHeader/>
+    </Home>
     <div v-else id="inner">
       <BrandHeader/>
       <main class="wrap fade">

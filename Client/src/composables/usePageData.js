@@ -1,14 +1,34 @@
 import { ref } from 'vue'
 import { ApiError, getJson } from '../api/client.js'
 
+function isHomeSelection(items, kind) {
+  return Array.isArray(items) && items.length <= 2 && items.every(b =>
+    Number.isInteger(b?.id) && typeof b.name === 'string' && typeof b.makerName === 'string' &&
+    typeof b.kind === 'string' && (!kind || b.kind === kind) && Number.isFinite(b.abv) &&
+    typeof b.english === 'string' && typeof b.notes === 'string')
+}
+
+async function fetchHome() {
+  const { makers, byKind, daily } = await getJson('home')
+  const validMakers = Array.isArray(makers) && makers.length <= 5 && makers.every(m =>
+    Number.isInteger(m?.id) && typeof m.name === 'string' && typeof m.english === 'string' &&
+    typeof m.description === 'string')
+  if (!validMakers ||
+      !byKind || typeof byKind !== 'object' || Array.isArray(byKind) ||
+      !Object.entries(byKind).every(([kind, items]) => isHomeSelection(items, kind)) ||
+      !isHomeSelection(daily)) {
+    throw new TypeError('Invalid home data')
+  }
+  return { makers, byKind, daily }
+}
+
 async function fetchPage(section, id) {
   if (id !== null && (!Number.isSafeInteger(id) || id <= 0)) return null
 
   if (!section) {
-    const [makers, bottles, stories] = await Promise.all([
-      getJson('makers'), getJson('bottles'), getJson('stories')
-    ])
-    return { makers, bottles, stories }
+    // 蜂巢與下方專欄共用文章清單，分類仍獨立載入。
+    const [home, stories] = await Promise.all([fetchHome(), getJson('stories')])
+    return { ...home, stories }
   }
 
   if (section === 'stories') {

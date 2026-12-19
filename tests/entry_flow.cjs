@@ -7,7 +7,7 @@ const origin = 'http://127.0.0.1:' + port
 
 async function checkPageRequests(page, requests) {
   const cases = [
-    ['/', ['makers', 'bottles', 'stories', 'topics']],
+    ['/', ['home', 'stories', 'topics']],
     ['/stories?topic=2', ['stories', 'topics']],
     ['/stories/3', ['stories/3']],
     ['/makers', ['makers']],
@@ -27,6 +27,70 @@ async function checkPageRequests(page, requests) {
     const actual = requests.slice(start).filter(url => url.startsWith(origin + '/api/'))
     assert.deepEqual(actual.sort(), expected.map(endpoint => origin + '/api/' + endpoint).sort(), path)
   }
+}
+
+async function checkHome(page, requests, view) {
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  const response = path => page.waitForResponse(origin + '/api/' + path).then(r => r.json())
+  const [home, stories] = await Promise.all([response('home'), response('stories'), page.goto('/')])
+  await page.locator('.hero').waitFor()
+  await view('home')
+  const start = requests.length
+  const title = page.locator('.copy h1')
+  assert.equal(await page.locator('.deck .tile').count(), 5)
+  assert.equal(await title.textContent(), home.makers[0].name)
+  await page.locator('.tile.active + .tile').click()
+  assert.equal(await title.textContent(), home.makers[1].name)
+  await page.locator('.tile.active').press('ArrowLeft')
+  assert.equal(await title.textContent(), home.makers[0].name)
+  await page.getByRole('button', { name: '上一間' }).click()
+  assert.equal(await title.textContent(), home.makers.at(-1).name)
+  assert.equal(await page.locator('.copy .outline').getAttribute('href'), '/makers/' + home.makers.at(-1).id)
+
+  const hex = page.locator('.hex')
+  assert.equal(await hex.count(), 7)
+  assert.equal(await hex.first().evaluate(el => getComputedStyle(el).opacity), '0')
+  await page.locator('.scroll').click()
+  await page.locator('.divider.show').waitFor()
+  await page.locator('.grid.show').waitFor()
+  await page.waitForFunction(() => [...document.querySelectorAll('.divider svg, .hex')].every(el =>
+    getComputedStyle(el).opacity === '1' && getComputedStyle(el).transform === 'none'))
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const paths = selector => page.locator(selector).evaluateAll(nodes => nodes.map(a => a.pathname))
+  await hex.first().click()
+  assert.deepEqual(await paths('.panel .featured'), stories.slice(0, 3).map(s => '/stories/' + s.id))
+  const kinds = ['威士忌', null, '琴酒', '清酒', '葡萄酒', '啤酒']
+  for (const [index, kind] of kinds.entries()) {
+    const button = hex.nth(index + 1)
+    await button.click()
+    assert.equal(await button.getAttribute('aria-pressed'), 'true')
+    const picks = kind ? home.byKind[kind] : home.daily
+    assert.deepEqual(await paths('.panel .card'), picks.map(b => '/bottles/' + b.id))
+    assert.deepEqual(await page.locator('.panel .card p').allTextContents(), picks.map(b => b.makerName + '　↗'))
+    if (picks.length === 1) {
+      assert.equal(await page.locator('.single small').textContent(), picks[0].english)
+      assert.equal(await page.locator('.single p').textContent(), picks[0].notes)
+    }
+  }
+  assert.deepEqual(requests.slice(start).filter(url => url.startsWith(origin + '/api/')), [])
+  await page.locator('.tile.active').click()
+  await page.waitForURL('/makers/' + home.makers.at(-1).id)
+  await page.locator('.cover h1').waitFor()
+
+  const empty = Object.fromEntries(Object.keys(home.byKind).map(key => [key, []]))
+  await page.route('**/api/home', route => route.fulfill({
+    json: { makers: [], byKind: empty, daily: [] }
+  }), { times: 1 })
+  await page.goto('/')
+  await page.getByText('目前沒有公開的酒廠。').waitFor()
+  await page.getByText('此分類暫無上架商品。').waitFor()
+  await hex.nth(2).click()
+  assert.equal(await page.locator('.panel .card').count(), 0)
+  await page.route('**/api/home', route => route.fulfill({
+    json: { ...home, byKind: { ...home.byKind, 琴酒: home.byKind.威士忌 } }
+  }), { times: 1 })
+  await page.reload()
+  await page.getByText('資料載入失敗，請稍後再試。').waitFor()
 }
 
 async function checkStoryList(page, path) {
@@ -410,22 +474,24 @@ const run = async () => {
     console.log('PASS: 404, 500, disconnected request, invalid JSON and recovery on reload')
     await checkMakers(page, requests)
     console.log('PASS: one maker detail request, story and bottle navigation, empty, mismatched maker and 404')
+    await checkHome(page, requests, view)
+    console.log('PASS: home carousel, scroll reveal, seven panels, daily, no refetch, empty and mismatched groups')
     await page.goto('/')
     await page.locator('.hero').waitFor()
-    await view('home')
     await page.locator('.scroll').click()
     await page.locator('.grid.show').waitFor()
     await page.locator('.hex').nth(3).click()
     await page.locator('.panel a[href*="kind"]').click()
     await page.locator('.chips .chosen').waitFor()
     assert.equal(await page.locator('.chips .chosen').textContent(),'琴酒')
-    await page.route('**/api/makers', async route => {
+    await page.route('**/api/home', async route => {
       const result = await route.fetch()
-      const makers = await result.json()
+      const home = await result.json()
+      const makers = home.makers
       makers[0].name = '霧嶺山麓海風與橡木熟成工坊'
       makers[0].description = '沿著茶園走過山林，隨著海風抵達橡木桶熟成的倉庫。'.repeat(3)
-      await route.fulfill({ json: makers })
-    })
+      await route.fulfill({ json: home })
+    }, { times: 1 })
     await page.goto('/')
     await page.locator('.hero').waitFor()
     for(const [width,height] of [[320,568],[390,844],[1280,720],[1366,720]]) {

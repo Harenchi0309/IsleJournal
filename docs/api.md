@@ -12,7 +12,7 @@
 
 | 前台頁面 | 讀取端點 | 前端處理 |
 | --- | --- | --- |
-| `/`、`/#discover` | `makers`、`bottles`、`stories`、`topics` | 酒廠卡、七格主題、專欄分類 |
+| `/`、`/#discover` | `home`、`stories`、`topics` | 酒廠小卡、蜂巢與每日推薦直接切換。蜂巢和專欄共用文章清單 |
 | `/stories` | `stories`、`topics` | 依網址的 topic 在已載入的清單篩選 |
 | `/stories/{id}` | `stories/{id}` | 文章回應已包含酒款與酒廠摘要，沒有可見關聯時只顯示文章 |
 | `/makers` | `makers` | 顯示酒廠列表 |
@@ -21,7 +21,7 @@
 | `/bottles?view=saved` | `bottles/kinds`，有有效收藏 ID 時另送 `POST bottles/by-ids` | 去重後每批最多 100 筆，合併全部卡片再排序、分頁 |
 | `/bottles/{id}` | `bottles/{id}/detail` | 一次取得酒款詳情、酒廠摘要與最多 3 張推薦卡片 |
 
-首頁的必要資料是酒廠、酒款和文章，由 `Promise.all` 一起等待。`/stories` 只需等文章清單。兩頁都同步啟動分類請求，分類延遲或失敗時仍可瀏覽全部文章，按「重新載入分類」只重送 `GET /api/topics`。重試成功後重新套用網址的 `topic`。若文章清單本身載入失敗，兩頁都會顯示整頁錯誤提示。
+首頁由 `Promise.all` 一起等待 `home` 和 `stories`。`/stories` 只需等文章清單。兩頁都同步啟動分類請求，分類延遲或失敗時仍可瀏覽全部文章，按「重新載入分類」只重送 `GET /api/topics`。重試成功後重新套用網址的 `topic`。若文章清單本身載入失敗，兩頁都會顯示整頁錯誤提示。
 
 兩頁都會等分類載入成功後才驗證網址。若 `topic` 無法對應到公開分類，會切回「全部」，只移除 `topic`，保留其他參數與錨點。有效分類即使沒有文章也會保持選取。詳見[失效分類網址的回歸測試](stage-9.md)。
 
@@ -33,6 +33,7 @@
 
 | GET 路徑 | 回應內容與可見條件 |
 | --- | --- |
+| `/api/home` | `makers` 最多 5 間上架酒廠，`byKind` 各類最多 2 款公開酒，`daily` 最多 2 款當日推薦。 |
 | `/api/topics` | 啟用分類陣列，欄位 id、name。先依 position，再依 id 升冪排列。 |
 | `/api/stories?topic=1` | topic 為選填整數。回傳已發布且分類啟用的文章，依 publishedUtc、id 由新到舊排列。欄位有 id、title、summary、photo、publishedUtc、topicId、topic、bottleId。 |
 | `/api/stories/{id}` | 同樣檢查發布與分類狀態。增加 body，以 bottle 和 maker 兩個摘要取代 bottleId。 |
@@ -41,7 +42,7 @@
 | `/api/bottles/kinds` | 至少有一款公開酒款的分類名稱，去重後按名稱升冪回傳字串陣列。 |
 | `/api/bottles/{id}` | 單一可見商品，包含 makerId、kind、notes、abv、volume、process、nose、palate、finish、pairing 等欄位。容量單位為 mL，abv 為百分數。 |
 | `/api/bottles/{id}/detail` | 詳情頁使用的 `bottle`、`maker` 和 `recommendations`。商品或所屬酒廠未上架時回傳 404。 |
-| `/api/makers` | 上架酒廠陣列，新增酒廠優先。首頁最多使用前五筆。 |
+| `/api/makers` | 上架酒廠陣列，新增酒廠優先。與首頁共用排序規則。 |
 | `/api/makers/{id}` | 單一上架酒廠，包含 region、description、heading、history、technique、ingredient 等欄位。 |
 | `/api/makers/{id}/detail` | 酒廠詳情頁使用的 `maker`、`bottles` 和 `relatedStories`。酒廠不存在或已下架時回傳 404。 |
 | `/media/{id}` | 仍被公開商品或酒廠使用的上傳圖。回傳 image/jpeg，設定 Cache-Control 為 no-store。 |
@@ -49,6 +50,12 @@
 原有商品及酒廠陣列與單筆端點也包含 id、name、english、photo、imageId 與 listed。revision 保留在伺服器端。內建圖片由 photo 或商品 label 選取，imageId 有值時優先載入上傳圖。
 
 **回應狀態**　成功為 200，查無符合項目時，原有列表回傳空陣列，分頁查詢回傳空的 `items`。單筆資料不存在或不公開時回傳 404。topic 若無法轉為整數，回傳 400。
+
+### 首頁
+
+`GET /api/home` 不需參數。`makers` 只回傳 id、name、english、description、photo、imageId。酒款卡片直接帶有 makerName，所屬酒廠不必出現在五張小卡中。單一酒款的面板另會使用 english 和 notes。
+
+`byKind` 固定包含威士忌、琴酒、清酒、葡萄酒和啤酒，沒有公開酒款時該分類為空陣列。`daily` 依請求當下的台灣日期從全部公開酒款輪替，包含自訂分類。只有一款時不重複，沒有酒款時回傳空陣列。跨午夜停留在同一頁時，重新載入才取得新一日推薦。
 
 ### 商品分類
 
