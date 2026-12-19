@@ -22,6 +22,15 @@ SPLIT = f"""{SOURCE} WHERE {VISIBLE} AND b.Id IN (
 ) AND {MATCH}"""
 
 
+def split_sources():
+    # Keep trigger, initial load and recovery text identical.
+    product, maker = ' '.join(TEXT.split()).split(" || ' ' || m.Name")
+    return [
+        ('Bottles', 'products', 'Name,Kind,English,Notes,Nose,Palate,Finish,Process', product, 'b'),
+        ('Makers', 'producers', 'Name,Region', 'm.Name' + maker, 'm'),
+    ]
+
+
 def setup(joined, split):
     for db in (joined, split):
         db.execute('PRAGMA foreign_keys=ON')
@@ -32,12 +41,7 @@ def setup(joined, split):
     for ddl in TRIGGERS:
         joined.execute(ddl)
     rebuild(joined)
-    # Preserve the original field order, splitting at the product/maker separator.
-    product, maker = ' '.join(TEXT.split()).split(" || ' ' || m.Name")
-    for table, name, fields, text, alias in [
-        ('Bottles', 'products', 'Name,Kind,English,Notes,Nose,Palate,Finish,Process', product, 'b'),
-        ('Makers', 'producers', 'Name,Region', 'm.Name' + maker, 'm'),
-    ]:
+    for table, name, fields, text, alias in split_sources():
         with split:
             split.execute(f"CREATE VIRTUAL TABLE {name} USING fts5(body,content='',tokenize='trigram')")
             select = f'SELECT {alias}.Id,{text} FROM {table} {alias}'
