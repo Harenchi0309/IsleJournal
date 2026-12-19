@@ -113,7 +113,7 @@ python3 -B tests/http_db_errors.py
 python3 -B tests/http_duplicate_submits.py
 ```
 
-第一組驗證寫入鎖、交易中止和表單保留。第二組驗證重送、同碼異內容、故障回滾與重啟。另見[Chrome 斷線測試與保存期限實驗](docs/stage-13.md)。這些測試目前需手動執行。
+第一組驗證寫入鎖、交易中止和表單保留。第二組驗證重送、同碼異內容、故障回滾與重啟。兩組皆納入 CI。[Chrome 斷線測試與保存期限實驗](docs/stage-13.md)仍需手動執行。
 
 整合測試涵蓋舊版模擬資料升級、重啟、示範登入開關、表單防偽、分類排序、排程、舊版編輯衝突、上下架連動、圖片替換及無效檔案。詳細流程見[架構文件](docs/architecture.md)。
 
@@ -128,4 +128,4 @@ node tests/entry_flow.cjs
 
 在 Git 工作目錄內安裝好 [Gitleaks 8.30.1](https://github.com/gitleaks/gitleaks/releases/tag/v8.30.1) 並放入 PATH 後，可另執行 `python3 tests/scan_candidates.py`。它檢查排除規則，把已追蹤與未被忽略的未追蹤檔案複製到暫存目錄，在本機掃描目前內容。歷史提交、暫存區獨有版本與圖片中的文字需另外檢查。
 
-[GitHub Actions 工作流程](.github/workflows/verify.yml)定義 macOS 建置及整合測試，可手動觸發，也適用於推送至 main 及 Pull Request。工作流程只做驗證，未設定部署。
+[GitHub Actions 工作流程](.github/workflows/verify.yml)在 macOS 上分步執行商品卡片測試、前後端建置、HTTP 整合測試、資料庫寫入故障與重複提交測試。推送至 main、提出 Pull Request 或手動觸發時執行，不會部署網站。
