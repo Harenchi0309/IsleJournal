@@ -136,3 +136,18 @@ RETURNING 1;
 此時舊圖仍在，B 先刪除舊圖，再因酒廠版本不符而失敗。紀錄只有 TransactionStarted 和 TransactionDisposed，沒有 TransactionCommitted。重新讀取後，原圖 ID 與位元組都保留，確認刪除沒有生效。若 A 已換掉舊圖，B 的 DELETE 就找不到舊圖，例外對應的實體是 CatalogImage，尚未執行酒廠更新。
 
 版本檢查阻擋舊資料，交易讓同一次儲存的圖片與主資料一起成功或失敗。命令順序是這次觀察到的結果，測試主要驗證儲存結果。完成 .NET 10 建置後可執行 `python3 -B tests/catalog_concurrency.py` 重跑[實驗](../tests/catalog_concurrency.py)。
+
+## 12.6　寫入鎖逾時與換圖中途失敗
+
+AI 在臨時編譯的 Journal 模型中使用獨立 SQLite 連線。從專案根目錄執行 `python3 -B tests/sqlite_failure.py` 可重跑[實驗](../tests/sqlite_failure.py)。測試只在暫存檔設定一秒逾時，圖片用可比對的測試位元組，驗證範圍是 EF Core 寫入與交易，未經 HTTP 或圖片解碼。
+
+| 情境 | 實際例外 | 新連線讀到的資料 |
+| --- | --- | --- |
+| A 修改商品後保持交易開啟，B 嘗試儲存 | 約 1.09 秒後 DbUpdateException，內層 SqliteException 5（SQLITE_BUSY，database is locked） | A 未提交的名稱不可見。A 主動回滾後仍為 Original、版本 3、舊圖 |
+| 解除鎖定，以新 DbContext 重新讀取再儲存 | 成功 | Edited、版本 4、舊圖 |
+| 換圖時強制最後一步失敗 | DbUpdateException，內層 SqliteException 19，延伸碼 1811（SQLITE_CONSTRAINT_TRIGGER） | Edited、版本 4、舊圖 ID 和位元組仍在，新圖沒有殘留 |
+| 移除測試觸發器，重新讀取再換圖 | 成功 | Replaced、版本 5，只剩新圖，位元組符合預期 |
+
+換圖時 EF Core 依序更新 Bottles、刪除舊 Images、插入新 Images。測試觸發器只有在交易內已看到版本 5、新 ImageId 和舊圖消失時，才用 RAISE(ABORT) 中止插入。ABORT 只中止該敘述，先前兩步也被撤銷，是因為整次 SaveChangesAsync 的交易未能提交。
+
+[CatalogController.Persist](../Controllers/CatalogController.cs) 目前只特別捕捉 DbUpdateConcurrencyException。這兩種錯誤都不會進入該分支。後續可分別評估暫時忙碌時的提示、重新讀取和版本檢查，以及約束錯誤的紀錄。實驗中的重試由腳本明確執行，未新增網站自動重試。
