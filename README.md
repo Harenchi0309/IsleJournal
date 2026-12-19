@@ -55,7 +55,9 @@ Vue 3 · Vite · ASP.NET Core 10 MVC · Bootstrap 5 · EF Core · SQLite
 | 下架如何影響文章和圖片 | 查詢時套用酒廠及商品的上架條件，保留原始關聯 | [Program.cs](Program.cs) · [CatalogController.cs](Controllers/CatalogController.cs) |
 | 如何處理上傳檔 | 先檢查格式與像素，解碼、轉正、縮圖，重新編碼成 JPEG | [Picture.cs](Data/Picture.cs) |
 
-## 兩個可以從測試追到程式碼的案例
+## 三個可以從測試追到程式碼的案例
+
+**兩位編輯都讀到第 3 版，最後版本是 4，就代表沒有覆蓋嗎？** 在暫存模型移除 `[ConcurrencyCheck]` 後，兩次儲存都成功，第二個標題覆蓋第一個，版本仍然是 4。保留檢查時，第二次更新影響 0 筆，後台提示重新開啟文章。[第十二階段的 SQL 對照、排程競爭與換圖回滾](docs/stage-12.md)
 
 **酒精濃度為什麼只剩百分號？** 在 Chrome 模擬商品缺少 `abv` 時，圖鑑仍顯示六張卡片。我的第一版修正加入 `Number.isFinite(b.abv)`。經 AI 協助審查與整合，圖鑑和收藏現在共用 [isBottleCard](Client/src/api/isBottleCard.js)，依後台規則接受 0 到 100 的有限數值。收到不完整的卡片會顯示重試，避免收藏快取保留錯誤資料。[原始回答、修正過程與驗證](docs/stage-11.md)
 
@@ -87,6 +89,8 @@ ISLE_DEMO=1 dotnet run --no-build -c Release
 - 酒廠建議橫圖，商品建議直圖。每張 JPG、PNG 或 WebP 上限 5 MiB，單邊上限 8192 像素，總像素上限 2,000 萬。編輯未選圖會保留舊圖，替換或移除時刪除舊的上傳圖。
 
 ## 驗證方式
+
+完成 Release 建置後，可從根目錄執行 `python3 -B tests/story_concurrency.py`，比較有無版本檢查的實際 SQL。另有[五支並行與交易實驗的執行說明](docs/stage-12.md)，都使用獨立暫存資料庫，需另行手動執行。
 
 在專案根目錄執行 `node --test tests/bottle_card.test.mjs` 可單獨驗證酒款卡片欄位與濃度範圍，不需要啟動網站。
 
