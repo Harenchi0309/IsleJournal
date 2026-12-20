@@ -39,7 +39,16 @@ builder.Services.AddAuthorization();
 var app = builder.Build();
 await using (var scope = app.Services.CreateAsyncScope())
 {
-    await Sample.Initialize(scope.ServiceProvider.GetRequiredService<Journal>(), DateTime.UtcNow);
+    try
+    {
+        await Sample.Initialize(scope.ServiceProvider.GetRequiredService<Journal>(), DateTime.UtcNow);
+    }
+    catch (UnsupportedSchema error)
+    {
+        app.Logger.LogCritical("{Reason}", error.Message);
+        Environment.ExitCode = 1;
+        return;
+    }
 }
 
 app.Use(async (context, next) => {

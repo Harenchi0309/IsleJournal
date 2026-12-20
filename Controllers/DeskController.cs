@@ -192,6 +192,20 @@ public class DeskController(Journal db, TimeProvider clock, IConfiguration setti
         form.Published = story.Stage == Stage.Published;
         if (story.Revision != form.Revision || (form.Published && actionType != "publish"))
             return await RedisplayStory(form, ConflictMessage);
+        if (actionType is not ("draft" or "publish" or "schedule")) return BadRequest();
+        if (!ModelState.IsValid) return await Editor(form);
+
+        var create = form.Id == 0
+            ? CreateOperation.From(form.IdempotencyKey, "story", new { form, actionType }, () => story.Id)
+            : null;
+        // A retry can arrive after the original schedule has already fired.
+        if (create != null && await EditorWrite.FindReceipt(db, HttpContext, create) is int previous)
+        {
+            var error = EditorWrite.Replay(HttpContext, previous);
+            if (error != null) return await RedisplayStory(form, error);
+            return Notice("這次新增已完成，未重複建立文章。");
+        }
+
         var now = clock.GetUtcNow().UtcDateTime;
         DateTime? due = null;
         if (actionType == "schedule")
@@ -201,7 +215,6 @@ public class DeskController(Journal db, TimeProvider clock, IConfiguration setti
             if (due == null || due <= now)
                 ModelState.AddModelError("", "請選擇未來的台北時間。");
         }
-        else if (actionType is not ("draft" or "publish")) return BadRequest();
 
         if (!await db.Topics.AnyAsync(t => t.Id == form.TopicId && (t.Active || actionType == "draft")))
             ModelState.AddModelError("", "請指定有效分類，發布與排程須使用啟用中的分類。");
@@ -222,9 +235,6 @@ public class DeskController(Journal db, TimeProvider clock, IConfiguration setti
         story.DueUtc = due;
         if (!form.Published) story.PublishedUtc = story.Stage == Stage.Published ? now : null;
         story.Revision++;
-        var create = form.Id == 0
-            ? CreateOperation.From(form.IdempotencyKey, "story", new { form, actionType }, () => story.Id)
-            : null;
         return await Persist("文章已儲存。", form, create);
     }
 

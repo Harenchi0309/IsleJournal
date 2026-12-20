@@ -2,15 +2,25 @@ using Microsoft.EntityFrameworkCore;
 
 namespace IsleJournal.Data;
 
-// Both the fresh schema and the original EnsureCreated database are supported.
-// This runs inside the same transaction as the seed, before the publisher starts.
+internal sealed class UnsupportedSchema(int version, int supported) : InvalidOperationException(
+    $"資料庫版本 V{version} 超出本程式支援的 V{supported}，已停止啟動。請先備份，再使用相容版本開啟。");
+
 internal static class Upgrade
 {
-    public static async Task Apply(Journal db, DateTime now)
+    private const int SupportedVersion = 5;
+
+    public static async Task<int> ReadSupportedVersion(Journal db)
     {
-        var version = await db.Database.SqlQueryRaw<int>("PRAGMA user_version").ToListAsync();
-        if (version.Single() >= 5) return;
-        if (version.Single() < 4) await UpgradeToV4(db, now, version.Single());
+        var versions = await db.Database.SqlQueryRaw<int>("PRAGMA user_version").ToListAsync();
+        var version = versions.Single();
+        if (version > SupportedVersion) throw new UnsupportedSchema(version, SupportedVersion);
+        return version;
+    }
+
+    public static async Task Apply(Journal db, DateTime now, int version)
+    {
+        if (version == SupportedVersion) return;
+        if (version < 4) await UpgradeToV4(db, now, version);
 
         // EnsureCreated already includes Revision on new installations.
         var columns = await db.Database.SqlQueryRaw<string>(

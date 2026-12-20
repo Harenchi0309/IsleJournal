@@ -2,6 +2,8 @@
 import html
 import os
 import sqlite3
+import time
+from datetime import datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from copy import copy
@@ -46,11 +48,44 @@ def pair(editor, label, page, path, form, *, replay=False, simultaneous=False, s
     return statuses, [html.unescape(body) for _, _, body in results]
 
 
+def scheduled_retry(editor, db):
+    due = datetime.now(timezone.utc) + timedelta(hours=8, seconds=5)
+    form = dict(IdempotencyKey=editor.creation_key('/desk/edit'), actionType='schedule',
+                Schedule=due.strftime('%Y-%m-%dT%H:%M:%S'), TopicId=1, Photo=1,
+                Title='排程重送', Summary='摘要', Body='原稿')
+    path = '/desk/save'
+    assert editor.send(path, form)[0] == 302
+    original = editor.headers['X-Created-Id']
+    for _ in range(20):
+        if db.execute('SELECT Stage FROM Stories WHERE Id=?', (original,)).fetchone() == (2,):
+            break
+        time.sleep(1)
+    else:
+        raise AssertionError('Expected the real publisher to publish this story')
+    assert flow.api('stories/'+original)['title'] == form['Title']
+
+    def snapshot():
+        return [db.execute('SELECT * FROM '+table+' ORDER BY rowid').fetchall()
+                for table in ('Stories', 'CreateReceipts')]
+
+    before = snapshot()
+    assert editor.send(path, form)[0] == 302
+    assert editor.headers.get('Idempotency-Replayed') == 'true'
+    assert editor.headers.get('X-Created-Id') == original
+    code, _, body = editor.send(path, dict(form, Body='更動過的內容'))
+    assert code == 409 and '更動過的內容' in html.unescape(body)
+    code, _, body = editor.send(path, dict(form, IdempotencyKey=editor.creation_key('/desk/edit')))
+    assert code == 200 and '請選擇未來的台北時間' in html.unescape(body)
+    assert snapshot() == before
+    print('PASS published replay returned original ID', original, 'changed content 409, new past schedule rejected')
+
+
 def run(folder):
     (folder/'wwwroot').symlink_to(flow.ROOT/'wwwroot', target_is_directory=True)
     with (folder/'server.log').open('w') as log, flow.server(folder, sql_log=log), \
             closing(sqlite3.connect(folder/'App_Data/journal.db')) as db:
         editor = Editor()
+        scheduled_retry(editor, db)
         draft = dict(Id=0, Revision=0, Title='重送草稿', Summary='摘要', Body='第一版',
                      TopicId=1, Photo=1, actionType='draft')
         for replay, simultaneous, title in [(True, False, '重送草稿'), (True, True, '同表單並行'),

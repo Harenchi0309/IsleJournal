@@ -65,10 +65,33 @@ internal static class EditorWrite
         }
     }
 
+    private static string EditorId(HttpContext http) =>
+        http.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
+        ?? http.User.Identity?.Name ?? throw new InvalidOperationException("Missing editor identity");
+
+    // null = unseen, 0 = same key with different content, positive = original row ID.
+    public static Task<int?> FindReceipt(Journal db, HttpContext http, CreateOperation op) =>
+        db.Database.SqlQuery<int?>($"""
+            SELECT CASE WHEN Fingerprint = {op.Fingerprint} THEN ResultId ELSE 0 END AS Value
+            FROM CreateReceipts
+            WHERE Editor = {EditorId(http)} AND Operation = {op.Kind} AND RequestKey = {op.Key.ToString("N")}
+            """).SingleOrDefaultAsync();
+
+    public static string? Replay(HttpContext http, int previous)
+    {
+        if (previous == 0)
+        {
+            http.Response.StatusCode = StatusCodes.Status409Conflict;
+            return "此表單已送出其他內容。請先複製修改並核對列表，如需新增請開啟新表單。";
+        }
+        http.Response.Headers["Idempotency-Replayed"] = "true";
+        http.Response.Headers["X-Created-Id"] = previous.ToString();
+        return null;
+    }
+
     private static async Task<string?> CreateOnce(Journal db, HttpContext http, CreateOperation op)
     {
-        var editor = http.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
-            ?? http.User.Identity?.Name ?? throw new InvalidOperationException("Missing editor identity");
+        var editor = EditorId(http);
         var key = op.Key.ToString("N");
         await using var transaction = await db.Database.BeginTransactionAsync();
         // Reserve before writing the entity or its image. An uncommitted claim rolls back with both.
@@ -80,19 +103,9 @@ internal static class EditorWrite
         if (claimed == 0)
         {
             db.ChangeTracker.Clear();
-            var previous = await db.Database.SqlQuery<int>($"""
-                SELECT ResultId AS Value FROM CreateReceipts
-                WHERE Editor = {editor} AND Operation = {op.Kind} AND RequestKey = {key}
-                    AND Fingerprint = {op.Fingerprint}
-                """).SingleOrDefaultAsync();
-            if (previous == 0)
-            {
-                http.Response.StatusCode = StatusCodes.Status409Conflict;
-                return "此表單已送出其他內容。請先複製修改並核對列表，如需新增請開啟新表單。";
-            }
-            http.Response.Headers["Idempotency-Replayed"] = "true";
-            http.Response.Headers["X-Created-Id"] = previous.ToString();
-            return null;
+            var previous = await FindReceipt(db, http, op)
+                ?? throw new InvalidOperationException("Missing creation receipt");
+            return Replay(http, previous);
         }
 
         await db.SaveChangesAsync();

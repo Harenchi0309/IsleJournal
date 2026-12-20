@@ -749,6 +749,34 @@ def old_schema(seed, folder, version):
     print(f'PASS: generated V{version} to V5 migration preserved original records')
 
 
+def future_schema(seed, folder):
+    """A newer file must be refused even before EnsureCreated or the first Topics read."""
+    (folder/'App_Data').mkdir(parents=True)
+    (folder/'wwwroot').symlink_to(ROOT/'wwwroot', target_is_directory=True)
+    path = folder/'App_Data/journal.db'
+    for populated in (False, True):
+        with closing(sqlite3.connect(path)) as db:
+            if populated:
+                with closing(sqlite3.connect(seed)) as source:
+                    source.backup(db)
+                db.execute('ALTER TABLE Topics RENAME TO FutureTopics')
+            db.execute('PRAGMA user_version=6')
+            db.commit()
+            before = list(db.iterdump())
+        contents = path.read_bytes()
+        run = subprocess.run([str(LOCAL) if LOCAL.exists() else 'dotnet', str(DLL),
+                              '--contentRoot', str(folder)], cwd=folder, timeout=15,
+                             env={**os.environ, 'ISLE_DEMO':'0', 'ISLE_PORT':str(HOST[1]),
+                                  'Logging__LogLevel__Default':'Critical'},
+                             capture_output=True, text=True)
+        assert run.returncode == 1 and '資料庫版本 V6' in run.stdout+run.stderr, run.returncode
+        assert path.read_bytes() == contents
+        with closing(sqlite3.connect(path.as_uri()+'?mode=ro', uri=True)) as db:
+            assert db.execute('PRAGMA user_version').fetchone() == (6,)
+            assert list(db.iterdump()) == before
+    print('PASS unsupported V6 stopped before table creation or reads, database unchanged')
+
+
 def main():
     if not __debug__:
         raise RuntimeError('Tests require Python assertions enabled')
@@ -771,6 +799,7 @@ def main():
             assert len(api('makers')) == 7
         print('PASS: demo disabled and Bootstrap available')
         seed = fresh/'App_Data/journal.db'
+        future_schema(seed, folder/'future')
         old_schema(seed, folder/'v1', 1)
         old_schema(seed, folder/'v3', 3)
         old_schema(seed, folder/'v4', 4)

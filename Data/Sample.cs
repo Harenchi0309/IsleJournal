@@ -6,10 +6,15 @@ public static class Sample
 {
     public static async Task Initialize(Journal db, DateTime now)
     {
+        // An existing file may have a newer schema even if it has no application tables.
+        if (File.Exists(db.Database.GetDbConnection().DataSource))
+            await Upgrade.ReadSupportedVersion(db);
         await db.Database.EnsureCreatedAsync();
         await using var transaction = await db.Database.BeginTransactionAsync();
+        // Recheck under the SQLite write lock before touching business data.
+        var version = await Upgrade.ReadSupportedVersion(db);
         if (!await db.Topics.AnyAsync()) await SeedOriginal(db, now);
-        await Upgrade.Apply(db, now);
+        await Upgrade.Apply(db, now, version);
         await transaction.CommitAsync();
     }
 

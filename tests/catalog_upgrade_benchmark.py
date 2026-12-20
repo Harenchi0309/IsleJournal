@@ -77,7 +77,7 @@ def measure(folder, stage, baseline):
     log = folder / (stage + '.jsonl')
     with log.open('w') as output, flow.server(folder, demo=False, sql_log=output), \
             closing(sqlite3.connect(folder / 'App_Data/journal.db')) as db:
-        assert f'V{version(db)}' == stage
+        assert version(db) == 5
         for direction in ('asc', 'desc'):
             for name, filters, count in [('first', {}, 100000), ('deep', {'page': 15001}, 100000),
                                          ('gin', {'kind': '琴酒'}, 30000)]:
@@ -119,11 +119,20 @@ def run(root):
         populate(db)
     baseline = {}
     measure(folder, 'V5', baseline)
-    rehearse(path, folder / 'before.db')
-    measure(folder, 'V6', baseline)
+    # Exercise V6 on a separate copy. The V5 application must refuse V6.
+    future = folder / 'future.db'
+    with closing(sqlite3.connect(path)) as db, closing(sqlite3.connect(future)) as copy:
+        db.backup(copy)
+        rehearse(future, folder / 'before.db')
+        with db:
+            for sql in INDEXES.values():
+                db.execute(sql)
+    measure(folder, 'V5-indexed', baseline)
     with closing(sqlite3.connect(path)) as db:
-        check(db)
-    print('PASS: identical API results across migration and restart')
+        assert version(db) == 5
+        for name, sql in INDEXES.items():
+            assert db.execute('SELECT sql FROM sqlite_master WHERE name=?', (name,)).fetchone() == (sql,)
+    print('PASS: identical V5 API results before/after candidate indexes and restart')
 
 
 if __name__ == '__main__':
