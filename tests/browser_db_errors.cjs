@@ -109,6 +109,8 @@ async function outage(page) {
   const revision = await maker.inputValue('#Revision')
   await maker.fill('#Name', '暫存酒廠')
   await maker.setInputFiles('#Upload', 'wwwroot/images/journal.jpg')
+  const catalog = await page.context().newPage()
+  catalog.setDefaultTimeout(10000)
   let attempts = 0
   page.on('request', req => { if (req.method() === 'POST') attempts++ })
   // Block opens only in this throwaway root. Keep its keys and static files available.
@@ -152,11 +154,26 @@ async function outage(page) {
     assert.ok(problem.traceId && problem.title)
     assert.doesNotMatch(JSON.stringify(problem), /SqliteException|journal.db|App_Data/)
     assert.equal((await page.request.get(base+'/desk/login')).status(), 200)
+    await catalog.goto(base+'/bottles')
+    const responses = ['kinds', 'search'].map(part => catalog.waitForResponse(base+'/api/bottles/'+part))
+    await catalog.getByRole('button', {name:'已滿 18 歲', exact:true}).click()
+    for (const response of await Promise.all(responses)) {
+      assert.equal(response.status(), 503)
+      const {traceId} = await response.json()
+      assert.ok(traceId)
+      await catalog.getByText('查詢編號 ' + traceId).waitFor()
+    }
     console.log('PASS 503 recovery, double submit guard, maker, HTML and ProblemDetails')
   } finally {
     if (fs.statSync(file, {throwIfNoEntry:false})?.isDirectory()) fs.rmdirSync(file)
     fs.renameSync(file+'.saved', file)
   }
+  await catalog.getByRole('button', {name:'重新載入分類'}).click()
+  await catalog.getByRole('button', {name:'重新載入酒款'}).click()
+  await catalog.locator('.cards .card').first().waitFor()
+  await catalog.locator('.chips').getByText('琴酒').waitFor()
+  assert.doesNotMatch(await catalog.locator('body').innerText(), /查詢編號/)
+  console.log('PASS real 503 trace IDs for kinds and search, cleared after recovery')
   const [list] = await Promise.all([page.context().waitForEvent('page', {timeout:10000}), page.getByRole('link', {name:'另開列表確認'}).click()])
   await list.waitForLoadState()
   assert.equal(list.url(), base+'/desk')

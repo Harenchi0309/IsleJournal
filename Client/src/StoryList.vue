@@ -5,6 +5,7 @@ import Photo from './Photo.vue'
 const props = defineProps({
   stories: { type: Array, required: true },
   topics: { type: Array, required: true },
+  topicHint: { type: String, default: '' },
   topicStatus: { type: String, default: 'ready' }
 })
 defineEmits(['retry-topics'])
@@ -59,7 +60,7 @@ watch(
     </div>
     <div v-else class="chips topic-notice">
       <span role="status">
-        <template v-if="topicStatus === 'error'">文章分類載入失敗，目前顯示全部文章。</template>
+        <template v-if="topicStatus === 'error'">文章分類載入失敗，目前顯示全部文章。{{ topicHint }}</template>
         <template v-else-if="topicStatus === 'retrying'">正在重新載入分類…</template>
         <template v-else>正在載入文章分類…</template>
       </span>

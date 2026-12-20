@@ -154,14 +154,18 @@ async function checkTopicUrls(page, requests) {
 
   // Keep the URL until a successful retry confirms that the topic is gone.
   const stale = '/?topic=99999&from=demo#journal'
-  await page.route('**/api/topics', route => route.fulfill({ status: 500 }), { times: 1 })
+  await page.route('**/api/topics', route => route.fulfill({
+    status: 503, json: { traceId: 'topic:42' }
+  }), { times: 1 })
   await page.goto(stale)
   const retry = journal.getByRole('button', { name: '重新載入分類' })
   await retry.waitFor()
+  assert.match(await journal.innerText(), /查詢編號 topic:42/)
   assert.equal(page.url(), origin + stale)
   const start = requests.length
   await retry.click()
   await verifyReset('/?from=demo#journal')
+  assert.doesNotMatch(await journal.innerText(), /topic:42/)
   assert.deepEqual(requests.slice(start).filter(url => url.startsWith(origin + '/api/')),
     [origin + '/api/topics'])
 
@@ -170,6 +174,7 @@ async function checkTopicUrls(page, requests) {
   assert.equal(page.url(), origin + '/?from=demo&topic=' + topicId + '#journal')
   await all.click()
   await verifyReset('/?from=demo#journal')
+  assert.doesNotMatch(await journal.innerText(), /topic:42/)
 }
 
 async function checkTopicRetry(page, requests, basePath) {
@@ -289,6 +294,11 @@ async function checkApiErrors(page) {
   const cases = [
     [route => route.fulfill({ status: 404 }), '此內容尚未公開或已下架。'],
     [route => route.fulfill({ status: 500, body: 'Internal details' }), '資料載入失敗，請稍後再試。'],
+    [route => route.fulfill({ status: 503, contentType: 'application/problem+json',
+      json: { traceId: '0ABC:01', detail: 'private diagnostic' } }), '服務暫時無法使用，請稍後再試。 查詢編號 0ABC:01'],
+    [route => route.fulfill({ status: 503, body: '<html>unavailable</html>' }), '服務暫時無法使用，請稍後再試。'],
+    [route => route.fulfill({ status: 503, contentType: 'application/problem+json', body: '{' }), '服務暫時無法使用，請稍後再試。'],
+    [route => route.fulfill({ status: 503, json: { traceId: '<invalid>' } }), '服務暫時無法使用，請稍後再試。'],
     [route => route.abort('internetdisconnected'), '無法連線，請檢查網路後再試。'],
     [route => route.fulfill({ status: 200, body: '<html>Invalid JSON</html>' }),
       '伺服器回傳的資料格式有誤，請稍後再試。']
@@ -471,7 +481,7 @@ const run = async () => {
     await checkStoryDetail(page, requests)
     console.log('PASS: story detail, Taipei date, text formatting, linked and hidden bottles, topic breadcrumb')
     await checkApiErrors(page)
-    console.log('PASS: 404, 500, disconnected request, invalid JSON and recovery on reload')
+    console.log('PASS: 404, 500, 503 trace and fallback, disconnected request, invalid JSON and recovery on reload')
     await checkMakers(page, requests)
     console.log('PASS: one maker detail request, story and bottle navigation, empty, mismatched maker and 404')
     await checkHome(page, requests, view)

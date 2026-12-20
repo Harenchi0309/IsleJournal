@@ -6,31 +6,13 @@ Vue 3 · Vite · ASP.NET Core 10 MVC · Bootstrap 5 · EF Core · SQLite
 
 [系統架構與 ER 圖](docs/architecture.md)　／　[API 與前台呼叫對照](docs/api.md)　／　[個人貢獻、素材與授權](docs/credits.md)　／　[整合測試](tests/local_flow.py)
 
-[技術決策](docs/decisions.md)　／　[圖片 404 與上傳驗證](docs/development-notes.md)　／　[Vue 拆分與分類重試](docs/stage-8.md)　／　[失效網址除錯](docs/stage-9.md)　／　[搜尋與競態](docs/stage-10.md)　／　[卡片驗證與十萬筆搜尋實驗](docs/stage-11.md)
-
-[並行編輯與排程](docs/stage-12.md)　／　[資料庫故障、表單保留與重複提交](docs/stage-13.md)
+**個人重構 · 本機展示**　延伸自團隊專題中參與的首頁互動與貼文分類，以虛構資料重新實作。開發、測試及文件整理使用 AI 輔助。[本機啟動](#本機啟動) · [驗證方式](#驗證方式)
 
 ![嶼釀首頁，中央為霧嶺蒸餾所，下方五張小卡可切換酒廠](docs/screenshots/home.jpg)
 
 ## 三分鐘看作品
 
-首次進入前台會先看到年齡確認。選「未滿 18 歲」會進入黑熊果園，按下播放可以聽到以 Web Audio 合成的短曲〈橘子晴天〉。返回確認頁後，成年訪客可繼續前往原本的網址。頁尾的「重新確認年齡」可以清除確認記錄，重新體驗兩條流程。
-
-| 山嵐與流光描邊 | 黑熊果園彩蛋 |
-| --- | --- |
-| [![桌機年齡確認](docs/screenshots/age-gate.jpg)](docs/screenshots/age-gate.jpg) | [![桌機果園畫面](docs/screenshots/orchard.jpg)](docs/screenshots/orchard.jpg) |
-
-<details>
-<summary>手機版實測畫面</summary>
-
-| 年齡確認 | 黑熊果園 | 首頁導覽 |
-| --- | --- | --- |
-| ![手機年齡確認](docs/screenshots/age-mobile.jpg) | ![手機果園](docs/screenshots/orchard-mobile.jpg) | ![手機導覽](docs/screenshots/menu-mobile.jpg) |
-
-</details>
-
-
-1. **從酒廠開始。** 在首頁點兩側小卡切換背景與文案，點中央卡進入酒廠。按下 SCROLL，觀察原料圖示依序進場。選「橡木時光」可看到兩款威士忌，選「一期一會」可看到當日推薦。
+1. **從酒廠開始。** 在首頁點兩側小卡切換背景與文案，點中央卡進入酒廠。回首頁按下 SCROLL，觀察原料圖示依序進場。選「橡木時光」可看到兩款威士忌，選「一期一會」可看到當日推薦。
 2. **從酒款讀故事。** 打開「霧嶺 12 年單一麥芽」，查看產區、酒精濃度、容量、製程、風味及搭餐。點酒廠故事，從產地介紹回到相關專欄。收藏資訊保存在當前瀏覽器。
 3. **從後台驗證前台。** 在「內容管理」新增文章、指定分類與酒款，排程至台北時間下一分鐘。到期後重新整理專欄查看文章。將該酒廠下架，重新整理後文章仍可閱讀，關聯酒款和圖片入口會一起隱藏。重新上架酒廠後，原本已上架的商品才會回來。
 
@@ -43,6 +25,23 @@ Vue 3 · Vite · ASP.NET Core 10 MVC · Bootstrap 5 · EF Core · SQLite
 | Bootstrap 內容管理 | 商品管理 | 酒廠管理 |
 | --- | --- | --- |
 | [![狀態、分類及排程](docs/screenshots/desk.jpg)](docs/screenshots/desk.jpg) | [![商品上下架](docs/screenshots/products.jpg)](docs/screenshots/products.jpg) | [![酒廠與旗下商品數](docs/screenshots/makers.jpg)](docs/screenshots/makers.jpg) |
+
+<details>
+<summary>年齡確認、黑熊果園與手機版畫面</summary>
+
+首次進入前台會先看到年齡確認。選「未滿 18 歲」會進入黑熊果園，按下播放可以聽到以 Web Audio 合成的短曲〈橘子晴天〉。返回確認頁後，成年訪客可繼續前往原本的網址。頁尾的「重新確認年齡」可以清除確認記錄，重新體驗兩條流程。
+
+| 山嵐與流光描邊 | 黑熊果園彩蛋 |
+| --- | --- |
+| [![桌機年齡確認](docs/screenshots/age-gate.jpg)](docs/screenshots/age-gate.jpg) | [![桌機果園畫面](docs/screenshots/orchard.jpg)](docs/screenshots/orchard.jpg) |
+
+手機版實測畫面
+
+| 年齡確認 | 黑熊果園 | 首頁導覽 |
+| --- | --- | --- |
+| ![手機年齡確認](docs/screenshots/age-mobile.jpg) | ![手機果園](docs/screenshots/orchard-mobile.jpg) | ![手機導覽](docs/screenshots/menu-mobile.jpg) |
+
+</details>
 
 ## 個人重構範圍
 
@@ -66,6 +65,17 @@ Vue 3 · Vite · ASP.NET Core 10 MVC · Bootstrap 5 · EF Core · SQLite
 **酒精濃度為什麼只剩百分號？** 在 Chrome 模擬商品缺少 `abv` 時，圖鑑仍顯示六張卡片。我的第一版修正加入 `Number.isFinite(b.abv)`。經 AI 協助審查與整合，圖鑑和收藏現在共用 [isBottleCard](Client/src/api/isBottleCard.js)，依後台規則接受 0 到 100 的有限數值。收到不完整的卡片會顯示重試，避免收藏快取保留錯誤資料。[原始回答、修正過程與驗證](docs/stage-11.md)
 
 **為什麼暫緩導入全文搜尋？** 用十款示範酒建立十萬筆暫存資料後，現行搜尋能找到 50,000 款含「橡木」的酒，直接用 FTS5 trigram 的 `MATCH` 卻找不到任何一款。保留短詞原查詢可以解決這個案例，但還要維護異動同步和重建流程。網站沿用子字串搜尋。候選索引及 FTS5 都只在[暫存實驗](docs/stage-11.md)中測試。
+
+## 開發紀錄
+
+| 想了解的問題 | 程式與實驗 |
+| --- | --- |
+| 兩人同時編輯，文章與圖片怎麼保留？ | [版本檢查與排程競爭](docs/stage-12.md) · [資料庫故障與防重複提交](docs/stage-13.md) |
+| 分類停用後，另一個分頁改名會讓文章重新公開嗎？ | [修正前後與備份演練](docs/stage-14.md) · [雙編輯 HTTP 測試](tests/topic_concurrency.py) |
+| 搜尋結果為什麼有時會跳回舊關鍵字？ | [請求順序與分頁](docs/stage-10.md) · [卡片驗證與十萬筆搜尋](docs/stage-11.md) |
+| 如何追查圖片 404 與分類載入失敗？ | [圖片與上傳驗證](docs/development-notes.md) · [Vue 拆分與重試](docs/stage-8.md) · [失效網址](docs/stage-9.md) |
+
+更多設計取捨見[技術決策](docs/decisions.md)。早期實驗保留當時觀察，後續修正以最新階段紀錄及回歸測試為準。
 
 ## 本機啟動
 
@@ -98,7 +108,7 @@ ISLE_DEMO=1 dotnet run --no-build -c Release
 
 完成 Release 建置後，可從根目錄執行 `python3 -B tests/story_concurrency.py`，比較有無版本檢查的實際 SQL。另有[五支並行與交易實驗的執行說明](docs/stage-12.md)，都使用獨立暫存資料庫，需另行手動執行。
 
-在專案根目錄執行 `node --test tests/bottle_card.test.mjs` 可單獨驗證酒款卡片欄位與濃度範圍，不需要啟動網站。
+在專案根目錄執行 `node --test tests/bottle_card.test.mjs tests/api_client.test.mjs` 可驗證酒款卡片欄位、濃度範圍及 503 查詢編號處理，不需要啟動網站。
 
 後端整合測試需先完成 Release 建置，再用 Python 3.12 執行。測試用自己的連接埠、暫存資料庫和金鑰，可與展示網站同時執行。
 
@@ -125,8 +135,10 @@ pnpm --dir tests install --frozen-lockfile --ignore-scripts
 node tests/entry_flow.cjs
 ```
 
-可用 `ISLE_PORT` 指定本機連接埠。測試使用獨立瀏覽器環境，長標題及特殊分類透過測試用回應模擬，不寫入資料庫。設定 `ISLE_SHOTS=1` 可在 `bin/local-audit/` 產生截圖。
+另可執行 `python3 -B tests/browser_db_errors.py` 驗證後台與前台斷線復原，或執行 `python3 -B tests/backup_restore.py` 演練備份還原。兩者會自行啟動暫存服務。
+
+前台瀏覽器測試可用 `ISLE_PORT` 指定本機連接埠。測試使用獨立瀏覽器環境，長標題及特殊分類透過測試用回應模擬，不寫入資料庫。設定 `ISLE_SHOTS=1` 可在 `bin/local-audit/` 產生截圖。
 
 在 Git 工作目錄內安裝好 [Gitleaks 8.30.1](https://github.com/gitleaks/gitleaks/releases/tag/v8.30.1) 並放入 PATH 後，可另執行 `python3 tests/scan_candidates.py`。它檢查排除規則，把已追蹤與未被忽略的未追蹤檔案複製到暫存目錄，在本機掃描目前內容。歷史提交、暫存區獨有版本與圖片中的文字需另外檢查。
 
-[GitHub Actions 工作流程](.github/workflows/verify.yml)在 macOS 上分步執行商品卡片測試、前後端建置、HTTP 整合測試、資料庫寫入故障、重複提交與分類並行測試。推送至 main、提出 Pull Request 或手動觸發時執行，不會部署網站。
+[GitHub Actions 工作流程](.github/workflows/verify.yml)在 macOS 上分步執行商品卡片與 API 錯誤測試、前後端建置、HTTP 整合測試、資料庫寫入故障、重複提交與分類並行測試。推送至 main、提出 Pull Request 或手動觸發時執行，不會部署網站。

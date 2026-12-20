@@ -1,5 +1,5 @@
 import { ref } from 'vue'
-import { ApiError, getJson } from '../api/client.js'
+import { ApiError, getJson, traceHint } from '../api/client.js'
 
 function isHomeSelection(items, kind) {
   return Array.isArray(items) && items.length <= 2 && items.every(b =>
@@ -68,9 +68,11 @@ export function usePageData(section, id) {
   const showStoryList = !section || (section === 'stories' && id === null)
   const topics = ref([])
   const topicStatus = ref('ready')
+  const topicHint = ref('')
 
   async function loadTopics() {
     if (topicStatus.value === 'loading' || topicStatus.value === 'retrying') return
+    topicHint.value = ''
     topicStatus.value = topicStatus.value === 'error' ? 'retrying' : 'loading'
     try {
       const data = await getJson('topics')
@@ -79,7 +81,8 @@ export function usePageData(section, id) {
       }
       topics.value = data
       topicStatus.value = 'ready'
-    } catch {
+    } catch (error) {
+      topicHint.value = traceHint(error)
       topicStatus.value = 'error'
     }
   }
@@ -93,9 +96,9 @@ export function usePageData(section, id) {
       page.value = await fetchPage(section, id)
       if (!page.value) failure.value = '找不到這筆資料。'
     } catch (error) {
-      failure.value = error instanceof ApiError ? error.message : '資料載入失敗，請稍後再試。'
+      failure.value = error instanceof ApiError ? error.message + traceHint(error) : '資料載入失敗，請稍後再試。'
     }
   }
 
-  return { page, failure, load, showStoryList, topics, topicStatus, loadTopics }
+  return { page, failure, load, showStoryList, topics, topicStatus, topicHint, loadTopics }
 }

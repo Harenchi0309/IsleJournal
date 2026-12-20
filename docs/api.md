@@ -29,6 +29,10 @@
 
 分類暫時失敗時仍以網址指定的分類搜尋。分類重試成功後才判斷分類是否失效。搜尋失敗時可單獨重試，沒有符合條件的酒款時顯示空結果。網址使用 `view=saved` 表示收藏，`kind` 保留給實際分類。收藏紀錄儲存在瀏覽器的 `isle.favorites`，開啟收藏時將 ID 傳給本站查詢。
 
+## 暫時無法讀取資料
+
+[資料庫例外處理](../Data/DatabaseUnavailable.cs)在回應尚未送出時將指定的 SQLite 例外轉為 HTTP 503。API 使用 `application/problem+json`，提供 `traceId` 供查詢伺服器紀錄。Vue 只顯示本地提示和格式合格的編號，不直接顯示回應中的診斷內容。分類與酒款搜尋各自保留錯誤提示，重新請求便移除上次的編號。回應為 HTML、空白或 JSON 無法解析時，仍可看到一般提示。
+
 ## 讀取端點
 
 | GET 路徑 | 回應內容與可見條件 |
@@ -185,8 +189,11 @@ curl -fsS 'http://127.0.0.1:5186/api/makers/1/detail'
 | GET | `/desk`、`/desk/edit`、`/desk/edit/{id}` | 內容清單、新增、編輯 |
 | POST | `/desk/save`、`/desk/withdraw` | actionType 為 draft、schedule 或 publish。下架另傳 id 與 revision。 |
 | GET | `/desk/topics` | 分類管理 |
-| POST | `/desk/topic`、`/desk/reorder` | 儲存分類或依序傳入完整且不重複的 ids |
+| POST | `/desk/topic`、`/desk/reorder` | 編輯既有分類需傳 revision。排序傳 listVersion 及完整、不重複的 ids。版本衝突回傳 409 |
 | GET | `/desk/{section}`、`/desk/{section}/edit`、`/desk/{section}/edit/{id}` | section 可為 bottles 或 makers |
 | POST | `/desk/{section}/save` | multipart/form-data，Upload 可選。ResetImage 可移除舊圖。單檔上限 5 MiB，請求上限 6 MiB。 |
 | POST | `/desk/{section}/listing` | 傳入 id、revision、listed 變更上下架狀態 |
 | GET | `/desk/media/{id}` | 編輯者可預覽尚未公開的上傳圖 |
+
+
+新增文章、酒廠與商品使用表單提供的 `IdempotencyKey`。成功新增可從回應的 `X-Created-Id` 取得 ID，辨識為同一操作時另帶 `Idempotency-Replayed: true`，同碼異內容回傳 409。文章已排程發布後再提交原始新增表單，仍會回傳原 ID。詳見[交易測試](stage-13.md)及[排程到期後的重送](stage-14.md)。

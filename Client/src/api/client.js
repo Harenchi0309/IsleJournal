@@ -1,9 +1,27 @@
 export class ApiError extends Error {
-  constructor(message, { status = null, cause } = {}) {
+  constructor(message, { status = null, traceId = null, cause } = {}) {
     super(message, { cause })
     this.name = 'ApiError'
     this.status = status
+    this.traceId = traceId
   }
+}
+
+// Only expose the server request ID. The response may also be a proxy's HTML page.
+async function readTraceId(response) {
+  if (response.status !== 503) return null
+  const type = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
+  if (type !== 'application/problem+json' && type !== 'application/json') return null
+  try {
+    const id = (await response.json())?.traceId
+    return typeof id === 'string' && /^[a-z0-9:_-]{1,64}$/i.test(id) ? id : null
+  } catch {
+    return null
+  }
+}
+
+export function traceHint(error) {
+  return error instanceof ApiError && error.traceId ? ' 查詢編號 ' + error.traceId : ''
 }
 
 export function getJson(path, { signal } = {}) {
@@ -29,6 +47,10 @@ async function requestJson(path, options) {
 
   // fetch 收到 404 或 500 時仍會回傳 Response。
   if (!response.ok) {
+    if (response.status === 503) {
+      const traceId = await readTraceId(response)
+      throw new ApiError('服務暫時無法使用，請稍後再試。', { status: 503, traceId })
+    }
     const message = response.status === 404
       ? '此內容尚未公開或已下架。'
       : '資料載入失敗，請稍後再試。'

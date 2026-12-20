@@ -254,6 +254,7 @@ nav .outline{padding:7px 9px;font-size:12px}
 }
 
 .loading{padding:30vh 10vw}
+.loading p, [role="status"]{overflow-wrap:anywhere}
 .slide-move{transition:transform .52s cubic-bezier(.2,.7,.2,1), width .5s, filter .45s}
 .copy p{max-width:32em}
 .copy .outline{display:inline-block}

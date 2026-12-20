@@ -4,7 +4,7 @@ import BottleCard from './BottleCard.vue'
 import { favorites, useCatalog } from './composables/useCatalog.js'
 
 const {
-  search, kind, sort, page, kinds, kindStatus, loadKinds, result, failed, retrySearch, clear
+  search, kind, sort, page, kinds, kindStatus, kindHint, loadKinds, result, failure, retrySearch, clear
 } = useCatalog()
 
 const filters = computed(() => [
@@ -53,7 +53,7 @@ function turn(number) {
   <p v-if="kindStatus !== 'ready'" role="status" class="notice">
     <span v-if="kind && kind !== favorites">目前分類「{{ kind }}」　</span>
     <template v-if="kindStatus === 'error'">
-      酒款分類載入失敗。
+      酒款分類載入失敗。{{ kindHint }}
       <button class="outline" @click="loadKinds">重新載入分類</button>
     </template>
     <template v-else>正在載入酒款分類…</template>
@@ -62,11 +62,11 @@ function turn(number) {
 
   <div class="intro">
     <span role="status">
-      <template v-if="failed">酒款載入失敗，請稍後再試。</template>
+      <template v-if="failure">{{ failure }}</template>
       <template v-else-if="!result">正在載入酒款…</template>
       <template v-else>{{ result.totalCount }} 款</template>
     </span>
-    <button v-if="failed" class="outline" @click="retrySearch">重新載入酒款</button>
+    <button v-if="failure" class="outline" @click="retrySearch">重新載入酒款</button>
     <button @click="clear">清除篩選</button>
   </div>
   <template v-if="result">

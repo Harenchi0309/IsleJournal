@@ -1,5 +1,5 @@
 import { onScopeDispose, ref, watch } from 'vue'
-import { getJson } from '../api/client.js'
+import { getJson, traceHint } from '../api/client.js'
 import { isBottleCard } from '../api/isBottleCard.js'
 import { createFavoriteSearch } from '../favorites.js'
 
@@ -37,7 +37,8 @@ export function useCatalog() {
   const kinds = ref([])
   const kindStatus = ref('idle')
   const result = ref(null)
-  const failed = ref(false)
+  const failure = ref('')
+  const kindHint = ref('')
   const retry = ref(0)
   let searchFavorites = createFavoriteSearch()
   // 每次離開收藏就釋放結果，下次進入重新檢查公開狀態。
@@ -50,6 +51,7 @@ export function useCatalog() {
 
   async function loadKinds() {
     if (kindStatus.value === 'loading') return
+    kindHint.value = ''
     kindStatus.value = 'loading'
     try {
       const data = await getJson('bottles/kinds', { signal: kindController.signal })
@@ -63,8 +65,10 @@ export function useCatalog() {
       if (kind.value && kind.value !== favorites && !data.includes(kind.value)) {
         kind.value = kind.value === '收藏' ? favorites : ''
       }
-    } catch {
-      if (!kindController.signal.aborted) kindStatus.value = 'error'
+    } catch (error) {
+      if (kindController.signal.aborted) return
+      kindHint.value = traceHint(error)
+      kindStatus.value = 'error'
     }
   }
 
@@ -91,8 +95,8 @@ export function useCatalog() {
         return
       }
       result.value = data
-    } catch {
-      if (!signal.aborted) failed.value = true
+    } catch (error) {
+      if (!signal.aborted) failure.value = '酒款載入失敗，請稍後再試。' + traceHint(error)
     }
   }
 
@@ -112,7 +116,7 @@ export function useCatalog() {
     })
 
     result.value = null
-    failed.value = false
+    failure.value = ''
     const typing = previous.length > 0 && input !== previous[0] && q !== ''
     if (typing) timer = setTimeout(load, debounceMs)
     else void load()
@@ -129,5 +133,5 @@ export function useCatalog() {
     retry.value++
   }
 
-  return { search, kind, sort, page, kinds, kindStatus, loadKinds, result, failed, retrySearch, clear }
+  return { search, kind, sort, page, kinds, kindStatus, kindHint, loadKinds, result, failure, retrySearch, clear }
 }

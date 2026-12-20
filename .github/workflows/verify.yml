@@ -28,8 +28,8 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - name: Validate bottle card fields and ABV
-        run: node --test tests/bottle_card.test.mjs
+      - name: Validate bottle cards and API error handling
+        run: node --test tests/bottle_card.test.mjs tests/api_client.test.mjs
       - name: Build Vue and Bootstrap assets
         run: |
           npm install --global pnpm@11.25.0 --ignore-scripts
