@@ -9,8 +9,20 @@ internal static class Upgrade
     public static async Task Apply(Journal db, DateTime now)
     {
         var version = await db.Database.SqlQueryRaw<int>("PRAGMA user_version").ToListAsync();
-        if (version.Single() >= 4) return;
-        if (version.Single() < 3) await UpgradeToV3(db, now, version.Single());
+        if (version.Single() >= 5) return;
+        if (version.Single() < 4) await UpgradeToV4(db, now, version.Single());
+
+        // EnsureCreated already includes Revision on new installations.
+        var columns = await db.Database.SqlQueryRaw<string>(
+            "SELECT name FROM pragma_table_info('Topics')").ToListAsync();
+        if (!columns.Contains("Revision"))
+            await db.Database.ExecuteSqlRawAsync("ALTER TABLE Topics ADD COLUMN Revision INTEGER NOT NULL DEFAULT 0");
+        await db.Database.ExecuteSqlRawAsync("PRAGMA user_version = 5");
+    }
+
+    private static async Task UpgradeToV4(Journal db, DateTime now, int version)
+    {
+        if (version < 3) await UpgradeToV3(db, now, version);
         await db.Database.ExecuteSqlRawAsync("""
             CREATE TABLE CreateReceipts (
                 Editor TEXT NOT NULL, Operation TEXT NOT NULL, RequestKey TEXT NOT NULL,

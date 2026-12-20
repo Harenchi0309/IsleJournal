@@ -18,7 +18,7 @@ internal static class EditorWrite
 {
     // Limit both SQL commands and implicit transaction startup for interactive writes.
     public static async Task<string?> Save(Journal db, HttpContext http, string conflict,
-        CreateOperation? create = null)
+        CreateOperation? create = null, Func<Task<bool>>? prepareInTransaction = null)
     {
         var connection = (SqliteConnection)db.Database.GetDbConnection();
         var previous = connection.DefaultTimeout;
@@ -28,7 +28,12 @@ internal static class EditorWrite
             connection.DefaultTimeout = 3;
             db.Database.SetCommandTimeout(3);
             if (create != null) return await CreateOnce(db, http, create);
+            // SQLite takes its write lock before we read the list or allocate the next position.
+            await using var transaction = prepareInTransaction == null
+                ? null : await db.Database.BeginTransactionAsync();
+            if (prepareInTransaction != null && !await prepareInTransaction()) return conflict;
             await db.SaveChangesAsync();
+            if (transaction != null) await transaction.CommitAsync();
             return null;
         }
         catch (DbUpdateConcurrencyException)

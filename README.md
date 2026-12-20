@@ -83,13 +83,13 @@ ISLE_DEMO=1 dotnet run --no-build -c Release
 - 只提供前台瀏覽時，省略 `ISLE_DEMO=1`。預設只監聽 `127.0.0.1:5186`，可用 `ISLE_PORT=5190` 更換連接埠。
 - 修改 Vue 後重新執行前端建置。Vite 與 Bootstrap 產物放在 `wwwroot/app/`，由同一個 ASP.NET Core 服務提供。
 - `Client/pnpm-workspace.yaml` 明確停用 esbuild 安裝腳本，建置使用鎖定的對應平台套件。安裝時請保留選用相依套件。
-- 已有舊版資料時，啟動前請先停機備份。可參考[乾淨建置與 SQLite 備份復原演練](docs/stage-14.md)。新版啟動會自動[升級至 V4](Data/Upgrade.cs)，加入防重複提交的操作紀錄表。
+- 已有舊版資料時，啟動前請先停機備份。可參考[乾淨建置與 SQLite 備份復原演練](docs/stage-14.md)。新版啟動會自動[升級至 V5](Data/Upgrade.cs)，保留 V4 的操作紀錄並加入分類版本。
 - 本機編輯會保留在 `App_Data/`。該目錄含資料庫、上傳圖片與 Data Protection 金鑰，已排除於 Git。示範登入直接授予編輯角色，**僅供本機展示**。公開部署前需另設正式身分驗證、HTTPS、權限管理與金鑰保護。
 
 ## 編輯操作
 
 - [內容管理](http://127.0.0.1:5186/desk)可預覽、存草稿、排程、直接發布或下架。內文採純文字，行首加 `## ` 代表小標。已發布文章可直接修訂，重新排程前需先下架。
-- [分類管理](http://127.0.0.1:5186/desk/topics)可新增、改名、停用和排序。拖曳或用箭頭改變順序後按「儲存排序」。停用會隱藏相關文章，排程仍會執行。
+- [分類管理](http://127.0.0.1:5186/desk/topics)可新增、改名、停用和排序。拖曳或用箭頭改變順序後按「儲存排序」。若出現版本衝突，請比對未儲存的內容與最新資料再操作。停用會隱藏相關文章，排程仍會執行。
 - 先在[酒廠管理](http://127.0.0.1:5186/desk/makers)填寫名稱、產區與介紹，再到[商品管理](http://127.0.0.1:5186/desk/bottles)指定酒廠、類別、濃度與容量。新增資料預設下架。自訂類別會出現在圖鑑，蜂巢保留固定的五種酒類入口。
 - 酒廠建議橫圖，商品建議直圖。每張 JPG、PNG 或 WebP 上限 5 MiB，單邊上限 8192 像素，總像素上限 2,000 萬。編輯未選圖會保留舊圖，替換或移除時刪除舊的上傳圖。
 - 若資料庫無法開啟，503 備援頁可複製送出的文字。先另開列表確認結果，避免重複新增。關閉頁面前請保存內容，圖片需重新選取。
@@ -106,14 +106,15 @@ ISLE_DEMO=1 dotnet run --no-build -c Release
 python3 tests/local_flow.py
 ```
 
-第十三階段另有兩組可獨立執行的 HTTP 回歸測試。完成 Release 建置後執行下列命令，測試會自行建立暫存資料庫與本機服務。
+另有三組可獨立執行的後台 HTTP 回歸測試。完成 Release 建置後執行下列命令，測試會自行建立暫存資料庫與本機服務。
 
 ```sh
 python3 -B tests/http_db_errors.py
 python3 -B tests/http_duplicate_submits.py
+python3 -B tests/topic_concurrency.py
 ```
 
-第一組驗證寫入鎖、交易中止和表單保留。第二組驗證重送、同碼異內容、故障回滾與重啟。兩組皆納入 CI。[Chrome 斷線測試與保存期限實驗](docs/stage-13.md)仍需手動執行。
+第一組驗證寫入鎖、交易中止和表單保留。第二組驗證重送、同碼異內容、故障回滾與重啟。第三組驗證[分類並行編輯與排序回滾](docs/stage-14.md)。三組皆納入 CI。[Chrome 斷線測試與保存期限實驗](docs/stage-13.md)仍需手動執行。
 
 整合測試涵蓋舊版模擬資料升級、重啟、示範登入開關、表單防偽、分類排序、排程、舊版編輯衝突、上下架連動、圖片替換及無效檔案。詳細流程見[架構文件](docs/architecture.md)。
 
@@ -128,4 +129,4 @@ node tests/entry_flow.cjs
 
 在 Git 工作目錄內安裝好 [Gitleaks 8.30.1](https://github.com/gitleaks/gitleaks/releases/tag/v8.30.1) 並放入 PATH 後，可另執行 `python3 tests/scan_candidates.py`。它檢查排除規則，把已追蹤與未被忽略的未追蹤檔案複製到暫存目錄，在本機掃描目前內容。歷史提交、暫存區獨有版本與圖片中的文字需另外檢查。
 
-[GitHub Actions 工作流程](.github/workflows/verify.yml)在 macOS 上分步執行商品卡片測試、前後端建置、HTTP 整合測試、資料庫寫入故障與重複提交測試。推送至 main、提出 Pull Request 或手動觸發時執行，不會部署網站。
+[GitHub Actions 工作流程](.github/workflows/verify.yml)在 macOS 上分步執行商品卡片測試、前後端建置、HTTP 整合測試、資料庫寫入故障、重複提交與分類並行測試。推送至 main、提出 Pull Request 或手動觸發時執行，不會部署網站。

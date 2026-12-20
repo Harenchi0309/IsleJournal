@@ -78,6 +78,27 @@ async function writes(page) {
     await notice(page, '分類名稱需唯一')
     assert.equal(await names.first().inputValue(), duplicate)
     console.log('PASS duplicate and retained topic')
+
+    const older = await page.context().newPage()
+    await older.goto(base + '/desk/topics')
+    await page.goto(base + '/desk/topics')
+    const first = '.topic-row:first-child form'
+    await page.uncheck(first+' input[name=active]')
+    await submit(page, first+' button')
+    await older.fill(first+' input[name=name]', '舊頁輸入')
+    assert.equal(await submit(older, first+' button'), 409)
+    assert.match(await older.getByRole('alert').innerText(), /舊頁輸入/)
+    assert.equal(await older.isChecked(first+' input[name=active]'), false)
+    assert.notEqual(await older.inputValue(first+' input[name=name]'), '舊頁輸入')
+    await page.click('.topic-row:first-child [data-shift="1"]')
+    await submit(page, '#order button')
+    assert.equal(await page.locator('.topic-row:first-child').getAttribute('data-id'), '2')
+    await older.click('.topic-row:last-child [data-shift="-1"]')
+    assert.equal(await submit(older, '#order button'), 409)
+    assert.match(await older.getByRole('alert').innerText(), /未儲存的分類編號順序/)
+    assert.equal(await older.locator('.topic-row:first-child').getAttribute('data-id'), '2')
+    await older.close()
+    console.log('PASS topic conflict shows pending input separately and current checkbox/order')
   } finally { db.close() }
 }
 

@@ -562,6 +562,12 @@ def creation_key(page):
     return re.search('name="IdempotencyKey"[^>]*value="([^"]+)"', page)[1]
 
 
+def topic_versions(page):
+    version = re.search(r'name="listVersion" value="([^"]*)"', page)[1]
+    revisions = dict(re.findall(r'name="id" value="(\d+)"\s*/?>\s*<input type="hidden" name="revision" value="(\d+)"', page))
+    return version, revisions
+
+
 def editor_flow():
     assert len(api('bottles')) == 10 and len(api('makers')) == 7
     assert api('bottles/5')['volume']==700 and api('makers/3')['english']=='MIST RIDGE'
@@ -578,9 +584,9 @@ def editor_flow():
     desk=request('/desk/login',{'__RequestVerificationToken':token(request('/desk'))})
     assert '內容管理' in desk and 'bootstrap.min.css' in desk
     csrf={'__RequestVerificationToken':token(request('/desk/edit'))}
-    request('/desk/reorder',{**csrf,'ids':[3,2,1]})
+    request('/desk/reorder',{**csrf,'ids':[3,2,1], 'listVersion':topic_versions(request('/desk/topics'))[0]})
     assert [t['id'] for t in api('topics')]==[3,2,1]
-    request('/desk/reorder',{**csrf,'ids':[1,1,2]})
+    request('/desk/reorder',{**csrf,'ids':[1,1,2], 'listVersion':topic_versions(request('/desk/topics'))[0]},409)
     assert [t['id'] for t in api('topics')]==[3,2,1]
     payload=dict(csrf,IdempotencyKey=creation_key(request('/desk/edit')),Title='測試甲',Summary='摘要',Body='## 小標\n測試內文',Photo=7,
                  TopicId=1,BottleId=5,actionType='draft')
@@ -603,10 +609,10 @@ def editor_flow():
     payload.update(Title='更新',Revision=3)
     request('/desk/save',payload)
     assert api('stories/8')['title']=='更新' and api('stories/8')['publishedUtc']==story['publishedUtc']
-    topic=dict(csrf,id=1,name='測試分類',position=1)
+    topic=dict(csrf,id=1,name='測試分類',revision=topic_versions(request('/desk/topics'))[1]['1'])
     request('/desk/topic',topic)
     request('/api/stories/8',status=404)
-    request('/desk/topic',dict(topic,active='true'))
+    request('/desk/topic',dict(topic,active='true',revision=topic_versions(request('/desk/topics'))[1]['1']))
     assert api('stories/8')['title']=='更新'
     request('/desk/withdraw',dict(csrf,id=8,revision=4))
     request('/api/stories/8',status=404)
@@ -695,18 +701,20 @@ def catalog_flow():
 
 
 def old_schema(seed, folder, version):
-    """Build disposable V1/V2/V3 fixtures entirely from the test's own seed."""
+    """Build disposable V1/V2/V3/V4 fixtures entirely from the test's own seed."""
     (folder/'App_Data').mkdir(parents=True)
     (folder/'wwwroot').symlink_to(ROOT/'wwwroot',target_is_directory=True)
     target = folder/'App_Data/journal.db'
     with closing(sqlite3.connect(seed)) as source, closing(sqlite3.connect(target)) as db:
         source.backup(db)
-        db.execute('DROP TABLE CreateReceipts')
+        db.execute('ALTER TABLE Topics DROP COLUMN Revision')
+        if version < 4:
+            db.execute('DROP TABLE CreateReceipts')
         if version < 3:
             db.execute('DROP TABLE Images')
         fields = {'Makers': ['Listed','ImageId','Revision'],
                   'Bottles': ['Listed','ImageId','Revision']}
-        if version == 3:
+        if version >= 3:
             fields = {}
         if version == 1:
             db.executescript("""
@@ -732,12 +740,13 @@ def old_schema(seed, folder, version):
         assert len(api('stories')) == 7 and len(api('makers')) == 7 and len(api('bottles')) == 10
         assert api('stories/1')['title'] == '保留自訂標題'
     with closing(sqlite3.connect(target)) as db:
-        assert db.execute('PRAGMA user_version').fetchone() == (4,)
+        assert db.execute('PRAGMA user_version').fetchone() == (5,)
+        assert db.execute('SELECT DISTINCT Revision FROM Topics').fetchall() == [(0,)]
         assert db.execute('SELECT count(*) FROM CreateReceipts').fetchone() == (0,)
         assert not db.execute('PRAGMA foreign_key_check').fetchall()
         for query, rows in original.items():
             assert db.execute(query).fetchmany(len(rows)) == rows, query
-    print(f'PASS: generated V{version} to V4 migration preserved original records')
+    print(f'PASS: generated V{version} to V5 migration preserved original records')
 
 
 def main():
@@ -764,6 +773,7 @@ def main():
         seed = fresh/'App_Data/journal.db'
         old_schema(seed, folder/'v1', 1)
         old_schema(seed, folder/'v3', 3)
+        old_schema(seed, folder/'v4', 4)
         latest = folder/'v2'
         old_schema(seed, latest, 2)
         with server(latest):

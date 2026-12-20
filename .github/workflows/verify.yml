@@ -45,3 +45,5 @@ jobs:
         run: python3 -B tests/http_db_errors.py
       - name: Verify idempotent creates, rollback and replay after restart
         run: python3 -B tests/http_duplicate_submits.py
+      - name: Verify topic revisions and atomic reordering
+        run: python3 -B tests/topic_concurrency.py

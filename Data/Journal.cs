@@ -27,6 +27,11 @@ public class Topic
     public int Id { get; set; }
     public required string Name { get; set; }
     public int Position { get; set; }
+    [ConcurrencyCheck, System.Text.Json.Serialization.JsonIgnore]
+    public int Revision { get; set; }
+
+    public static string ListVersion(IEnumerable<Topic> topics) =>
+        string.Join(",", topics.OrderBy(t => t.Id).Select(t => $"{t.Id}:{t.Revision}"));
     public bool Active { get; set; } = true;
 }
 

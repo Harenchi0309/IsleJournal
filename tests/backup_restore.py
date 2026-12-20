@@ -30,7 +30,7 @@ def snapshot(path):
     with closing(sqlite3.connect(path.as_uri()+'?mode=ro', uri=True)) as db:
         assert db.execute('PRAGMA integrity_check').fetchall() == [('ok',)]
         assert not db.execute('PRAGMA foreign_key_check').fetchall()
-        assert db.execute('PRAGMA user_version').fetchone() == (4,)
+        assert db.execute('PRAGMA user_version').fetchone() == (5,)
         return {table: db.execute(f'SELECT * FROM {table} ORDER BY rowid').fetchall()
                 for table in ('Topics', 'Stories', 'Makers', 'Bottles', 'Images',
                               'CreateReceipts', 'sqlite_sequence')}
@@ -70,7 +70,7 @@ def run(folder):
         backup(original, archive)
         state = snapshot(archive)
         assert state == snapshot(original) and len(state['CreateReceipts']) == 3
-        print('PASS backup integrity, foreign keys, V4 and rows', {k:len(v) for k,v in state.items()})
+        print('PASS backup integrity, foreign keys, V5 and rows', {k:len(v) for k,v in state.items()})
         digest = hashlib.sha256(archive.read_bytes()).digest()
         later, later_form = create(editor, '', dict(Title='快照後新增', Summary='測試', Body='不應還原',
                           TopicId=1, Photo=1, actionType='publish'))

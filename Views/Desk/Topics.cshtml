@@ -2,19 +2,29 @@
 @{ViewData["Title"]="分類管理";}
 <div class="d-flex align-items-center justify-content-between"><h1>分類管理</h1>
 <form method="post" id="order" action="/desk/reorder" asp-antiforgery="true">
+    <input type="hidden" name="listVersion" value="@Topic.ListVersion(Model)"/>
     <button class="btn btn-brand">儲存排序</button>
 </form></div>
 <p class="my-3 text-secondary">拖曳列或使用箭頭調整順序。停用分類會隱藏該分類文章，原有排程仍會執行。</p>
+@if (ViewBag.PendingTopic is string pending)
+{
+    <p class="alert alert-warning" role="alert">未儲存的內容　@pending。下方顯示最新資料，請核對後重新編輯。</p>
+}
+@if (ViewBag.PendingOrder is string order)
+{
+    <p class="alert alert-warning" role="alert">未儲存的分類編號順序　@order。下方顯示最新資料，請重新排序。</p>
+}
 <section class="card p-3">
 <div id="topics">
 @foreach(var t in Model){
   <div data-id="@t.Id" class="topic-row d-flex flex-wrap align-items-center gap-2 border-bottom py-3" draggable="true">
     <span class="handle">⠿</span>
+    <small class="text-secondary">#@t.Id</small>
     <span class="position badge rounded-pill"></span>
     <button type="button" class="btn btn-light" data-shift="-1" aria-label="上移 @t.Name">↑</button>
     <button type="button" class="btn btn-light" data-shift="1" aria-label="下移 @t.Name">↓</button>
     <form class="topic-form d-flex gap-2 align-items-center" method="post" action="/desk/topic" asp-antiforgery="true">
-      <input type="hidden" name="id" value="@t.Id"/><input type="hidden" name="position" value="@t.Position"/>
+      <input type="hidden" name="id" value="@t.Id"/><input type="hidden" name="revision" value="@t.Revision"/>
       <input class="form-control" aria-label="分類名稱" required name="name" value="@t.Name" maxlength="24"/>
       <label class="form-check form-switch mb-0"><input class="form-check-input" type="checkbox" name="active" value="true" checked="@t.Active"/>啟用</label>
       <button class="btn btn-outline-brand">儲存</button>
@@ -23,7 +33,7 @@
 }
 </div>
 <form class="d-flex gap-2 mt-4" method="post" action="/desk/topic" asp-antiforgery="true">
-  <input name="position" type="hidden" value="@(Model.Count+1)"/><input type="hidden" name="active" value="true"/>
+  <input type="hidden" name="active" value="true"/>
   <input name="name" value="@ViewBag.NewTopicName" placeholder="新分類名稱" aria-label="新分類名稱" class="form-control" required maxlength="24"/>
   <button class="btn btn-brand text-nowrap">＋ 新增分類</button>
 </form>

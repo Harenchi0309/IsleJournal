@@ -61,7 +61,7 @@ public class DeskController(Journal db, TimeProvider clock, IConfiguration setti
 
     [HttpGet("topics")]
     public async Task<IActionResult> Topics() =>
-        View(await db.Topics.OrderBy(t => t.Position).ThenBy(t => t.Id).ToListAsync());
+        View(await CurrentTopics());
 
     private IActionResult TopicNotice(string message)
     {
@@ -69,53 +69,92 @@ public class DeskController(Journal db, TimeProvider clock, IConfiguration setti
         return RedirectToAction(nameof(Topics));
     }
 
+    private const string TopicConflict = "分類已變動，請核對最新內容後再操作。";
+
+    private Task<List<Topic>> CurrentTopics() =>
+        db.Topics.AsNoTracking().OrderBy(t => t.Position).ThenBy(t => t.Id).ToListAsync();
+
     [HttpPost("reorder")]
-    public async Task<IActionResult> Reorder(int[] ids)
+    public async Task<IActionResult> Reorder(int[] ids, string? listVersion)
     {
-        var topics = await db.Topics.ToDictionaryAsync(t => t.Id);
-        if (!ModelState.IsValid || ids.Length != topics.Count || !topics.Keys.ToHashSet().SetEquals(ids))
-            return TopicNotice("分類清單有變動，請重新排序。");
-        for (int i = 0; i < ids.Length; i++) topics[ids[i]].Position = i + 1;
-        var error = await EditorWrite.Save(db, HttpContext, "分類清單有變動，請重新排序。");
-        if (error != null)
+        async Task<bool> ApplyOrder()
         {
-            TempData["Notice"] = error;
-            return View("Topics", ids.Select(id => topics[id]).ToList());
+            var topics = await db.Topics.ToDictionaryAsync(t => t.Id);
+            if (!ModelState.IsValid || ids.Length != topics.Count ||
+                !topics.Keys.ToHashSet().SetEquals(ids) ||
+                listVersion != IsleJournal.Data.Topic.ListVersion(topics.Values))
+                return false;
+
+            for (int i = 0; i < ids.Length; i++)
+            {
+                var topic = topics[ids[i]];
+                if (topic.Position == i + 1) continue;
+                topic.Position = i + 1;
+                topic.Revision++;
+            }
+            return true;
         }
-        return TopicNotice("分類順序已儲存。");
+
+        var error = await EditorWrite.Save(db, HttpContext, TopicConflict, prepareInTransaction: ApplyOrder);
+        if (error == null) return TopicNotice("分類順序已儲存。");
+
+        TempData["Notice"] = error;
+        var rows = await CurrentTopics();
+        if (error == TopicConflict || listVersion != IsleJournal.Data.Topic.ListVersion(rows))
+        {
+            Response.StatusCode = StatusCodes.Status409Conflict;
+            ViewBag.PendingOrder = string.Join(" → ", ids);
+            return View("Topics", rows);
+        }
+        var byId = rows.ToDictionary(t => t.Id);
+        if (ids.Length == rows.Count && byId.Keys.ToHashSet().SetEquals(ids))
+            rows = ids.Select(id => byId[id]).ToList();
+        return View("Topics", rows);
     }
 
     [HttpPost("topic")]
-    public async Task<IActionResult> Topic(int id, string? name, int position, bool active)
+    public async Task<IActionResult> Topic(int id, string? name, int? revision, bool active)
     {
         async Task<IActionResult> Redisplay(string message)
         {
             TempData["Notice"] = message;
-            var rows = await db.Topics.AsNoTracking().OrderBy(t => t.Position).ThenBy(t => t.Id).ToListAsync();
+            var rows = await CurrentTopics();
+            var row = rows.Find(t => t.Id == id);
             if (id == 0) ViewBag.NewTopicName = name;
-            else if (rows.Find(t => t.Id == id) is Topic row)
+            else if (message == TopicConflict || row == null || row.Revision != revision)
+            {
+                Response.StatusCode = StatusCodes.Status409Conflict;
+                ViewBag.PendingTopic = $"分類 {id}　{name}（{(active ? "啟用" : "停用")}）";
+            }
+            else
             {
                 row.Name = name ?? "";
                 row.Active = active;
-                row.Position = position;
             }
             return View("Topics", rows);
         }
 
         name = name?.Trim();
-        if (!ModelState.IsValid || string.IsNullOrEmpty(name) || name.Length > 24 ||
-            position is < 0 or > 999)
-            return await Redisplay("分類名稱須為 1 至 24 字，排序範圍為 0 至 999。");
+        if (!ModelState.IsValid || string.IsNullOrEmpty(name) || name.Length > 24)
+            return await Redisplay("分類名稱須為 1 至 24 字。");
+        var topic = id == 0 ? new Topic { Name = name } : await db.Topics.FindAsync(id);
+        if (topic == null || (id != 0 && topic.Revision != revision))
+            return await Redisplay(TopicConflict);
         if (await db.Topics.AnyAsync(t => t.Id != id && t.Name == name))
             return await Redisplay("分類名稱需唯一，請改用其他名稱。");
 
-        var topic = id == 0 ? new Topic { Name = name } : await db.Topics.FindAsync(id);
-        if (topic == null) return NotFound();
-        if (id == 0) db.Topics.Add(topic);
         topic.Name = name;
-        topic.Position = position;
         topic.Active = active;
-        var error = await EditorWrite.Save(db, HttpContext, "分類清單有變動，請重新確認。");
+        topic.Revision++;
+        async Task<bool> Append()
+        {
+            topic.Position = (await db.Topics.MaxAsync(t => (int?)t.Position) ?? 0) + 1;
+            db.Topics.Add(topic);
+            return true;
+        }
+
+        var error = await EditorWrite.Save(db, HttpContext, TopicConflict,
+            prepareInTransaction: id == 0 ? Append : null);
         if (error != null) return await Redisplay(error);
         return TopicNotice("分類已更新。");
     }

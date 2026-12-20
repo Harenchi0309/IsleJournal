@@ -29,6 +29,10 @@ class Editor:
         assert self.send('/desk/login', {})[0] == 302
         self.token = self.read_token('/desk/edit')
 
+    def topic_versions(self):
+        with self.client.open(flow.BASE + '/desk/topics', timeout=10) as response:
+            return flow.topic_versions(response.read().decode())
+
     def creation_key(self, path):
         with self.client.open(flow.BASE + path, timeout=10) as response:
             return flow.creation_key(response.read().decode())
@@ -86,8 +90,9 @@ def run(folder):
         original = snapshot()
         rev = db.execute('SELECT Revision FROM Bottles WHERE Id=5').fetchone()[0]
         topic, story, bottle = Editor(), Editor(), Editor()
+        version, revisions = topic.topic_versions()
         cases = [
-            (topic, '/desk/topic', dict(id=1, name='新的測試分類', position=1, active='true')),
+            (topic, '/desk/topic', dict(id=1, name='新的測試分類', revision=revisions['1'], active='true')),
             (story, '/desk/save', dict(Title='測試文章', Summary='摘要', Body='測試內文',
                                       TopicId=1, Photo=1, actionType='draft')),
             (bottle, '/desk/bottles/listing', dict(id=5, revision=rev, listed='false'))]
@@ -95,7 +100,7 @@ def run(folder):
         maker_rev = db.execute('SELECT Revision FROM Makers WHERE Id=1').fetchone()[0]
         story_id, story_rev = db.execute('SELECT Id,Revision FROM Stories WHERE Stage=2 LIMIT 1').fetchone()
         cases.extend([
-            (Editor(), '/desk/reorder', dict(ids=order)),
+            (Editor(), '/desk/reorder', dict(ids=order, listVersion=version)),
             (Editor(), '/desk/topic', dict(name='新增測試', position=9, active='true')),
             (Editor(), '/desk/bottles/save', dict(Name='測試商品', Description='保留介紹', MakerId=1,
                                                 Kind='琴酒', Volume=700, Abv=43, Listed='true')),
@@ -154,6 +159,9 @@ def run(folder):
         for table, event in failures:
             db.execute(f'DROP TRIGGER fail_{table}_{event}')
         for client, path, form in cases:
+            if path == '/desk/reorder':
+                # The earlier successful rename invalidates the previous order snapshot.
+                form = dict(form, listVersion=client.topic_versions()[0])
             assert client.post('manual retry', path, form)[0] == 302
         assert db.execute('SELECT Name FROM Topics WHERE Id=1').fetchone() == ('新的測試分類',)
         assert db.execute('SELECT COUNT(*) FROM Stories WHERE Title=?', ('測試文章',)).fetchone() == (1,)

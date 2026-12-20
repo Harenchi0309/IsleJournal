@@ -102,6 +102,7 @@ if (get('topics')) {
   }
   number()
   get('order').onsubmit=()=>{
+    get('order').querySelectorAll('input[name="ids"]').forEach(field=>field.remove())
     for(const row of topics.children){
       const field=document.createElement('input')
       field.type='hidden'

@@ -1,4 +1,4 @@
-"""Rehearse a proposed V5 in disposable V4 databases. No production migration."""
+"""Rehearse a proposed V6 in disposable V5 databases. No production migration."""
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -24,18 +24,18 @@ def version(db):
 def upgrade(db):
     with db:
         db.execute('BEGIN IMMEDIATE')
-        if version(db) == 5:
+        if version(db) == 6:
             return False
-        if version(db) != 4:
-            raise ValueError('Expected a V4 fixture')
+        if version(db) != 5:
+            raise ValueError('Expected a V5 fixture')
         for sql in INDEXES.values():
             db.execute(sql)
-        db.execute('PRAGMA user_version = 5')
+        db.execute('PRAGMA user_version = 6')
     return True
 
 
 def check(db):
-    assert version(db) == 5
+    assert version(db) == 6
     for name, sql in INDEXES.items():
         assert db.execute('SELECT sql FROM sqlite_master WHERE name=?', (name,)).fetchone() == (sql,)
     assert db.execute('PRAGMA integrity_check').fetchall() == [('ok',)]
@@ -44,7 +44,7 @@ def check(db):
 
 def rehearse(path, backup):
     with closing(sqlite3.connect(path)) as db, closing(sqlite3.connect(backup)) as old:
-        assert version(db) == 4
+        assert version(db) == 5
         db.backup(old)
         with closing(sqlite3.connect(':memory:')) as broken:
             old.backup(broken)
@@ -56,12 +56,12 @@ def rehearse(path, backup):
                 assert 'bench_order already exists' in str(exc)
             else:
                 raise AssertionError('Expected an index collision')
-            assert version(broken) == 4
+            assert version(broken) == 5
             assert not broken.execute("SELECT 1 FROM sqlite_master WHERE name='bench_kind'").fetchall()
             assert broken.execute('PRAGMA integrity_check').fetchone() == ('ok',)
         start = perf_counter()
         assert upgrade(db)
-        print('V4 -> V5 transaction ms', round((perf_counter() - start) * 1000, 2))
+        print('V5 -> V6 transaction ms', round((perf_counter() - start) * 1000, 2))
     with closing(sqlite3.connect(path)) as db, closing(sqlite3.connect(backup)) as old:
         schema = db.execute('PRAGMA schema_version').fetchone()
         assert not upgrade(db)
@@ -118,9 +118,9 @@ def run(root):
     with closing(sqlite3.connect(path)) as db:
         populate(db)
     baseline = {}
-    measure(folder, 'V4', baseline)
-    rehearse(path, folder / 'before.db')
     measure(folder, 'V5', baseline)
+    rehearse(path, folder / 'before.db')
+    measure(folder, 'V6', baseline)
     with closing(sqlite3.connect(path)) as db:
         check(db)
     print('PASS: identical API results across migration and restart')
