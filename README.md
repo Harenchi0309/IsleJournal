@@ -83,7 +83,7 @@ ISLE_DEMO=1 dotnet run --no-build -c Release
 - 只提供前台瀏覽時，省略 `ISLE_DEMO=1`。預設只監聽 `127.0.0.1:5186`，可用 `ISLE_PORT=5190` 更換連接埠。
 - 修改 Vue 後重新執行前端建置。Vite 與 Bootstrap 產物放在 `wwwroot/app/`，由同一個 ASP.NET Core 服務提供。
 - `Client/pnpm-workspace.yaml` 明確停用 esbuild 安裝腳本，建置使用鎖定的對應平台套件。安裝時請保留選用相依套件。
-- 已有舊版資料時，啟動前請先停機備份。新版啟動會自動[升級至 V4](Data/Upgrade.cs)，加入防重複提交的操作紀錄表。
+- 已有舊版資料時，啟動前請先停機備份。可參考[乾淨建置與 SQLite 備份復原演練](docs/stage-14.md)。新版啟動會自動[升級至 V4](Data/Upgrade.cs)，加入防重複提交的操作紀錄表。
 - 本機編輯會保留在 `App_Data/`。該目錄含資料庫、上傳圖片與 Data Protection 金鑰，已排除於 Git。示範登入直接授予編輯角色，**僅供本機展示**。公開部署前需另設正式身分驗證、HTTPS、權限管理與金鑰保護。
 
 ## 編輯操作
