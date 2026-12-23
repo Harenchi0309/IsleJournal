@@ -1,22 +1,56 @@
 # 嶼釀 · Isle Journal
 
-**從酒廠小卡走進產地，從一篇專欄找到一款酒。** 嶼釀是以虛構品牌製作的全端作品，前台提供酒廠探索、酒款圖鑑和品牌專欄，後台讓編輯管理商品、調整分類與排程發布。
+酒廠合作暫停時，怎麼一次隱藏旗下商品，又不讓已停售的酒款在合作恢復時跟著上架？嶼釀是一個酒款探索與內容管理網站，從消費者找酒、營運調整上下架，到編輯協作，串起前台與後台的資料流。
 
-Vue 3 · Vite · ASP.NET Core 10 MVC · Bootstrap 5 · EF Core · SQLite
+**Vue 3 · ASP.NET Core 10 MVC · EF Core · SQLite · Bootstrap 5**
 
-[系統架構與 ER 圖](docs/architecture.md)　／　[API 與前台呼叫對照](docs/api.md)　／　[個人貢獻、素材與授權](docs/credits.md)　／　[整合測試](tests/local_flow.py)
+[本機啟動](#本機啟動) · [架構與 ER 圖](docs/architecture.md) · [API 對照](docs/api.md) · [測試方式](#驗證方式) · [個人貢獻與 AI 協作](docs/credits.md)
 
-**個人重構 · 本機展示**　延伸自團隊專題中參與的首頁互動與貼文分類，以虛構資料重新實作。開發、測試及文件整理使用 AI 輔助。[本機啟動](#本機啟動) · [驗證方式](#驗證方式)
+![首頁以酒廠小卡切換產地故事](docs/screenshots/home.jpg)
 
-![嶼釀首頁，中央為霧嶺蒸餾所，下方五張小卡可切換酒廠](docs/screenshots/home.jpg)
+這是從團隊專題經驗延伸的個人重構，使用虛構品牌與示範資料，開發、測試與文件整理有 AI 協助。下列數字來自本機 Chrome 與暫存 SQLite 實測，未衡量實際銷售或人力效益。
 
-## 三分鐘看作品
+## 01　顧客記得風味，卻不知道酒名
 
-1. **從酒廠開始。** 在首頁點兩側小卡切換背景與文案，點中央卡進入酒廠。回首頁按下 SCROLL，觀察原料圖示依序進場。選「橡木時光」可看到兩款威士忌，選「一期一會」可看到當日推薦。
-2. **從酒款讀故事。** 打開「霧嶺 12 年單一麥芽」，查看產區、酒精濃度、容量、製程、風味及搭餐。點酒廠故事，從產地介紹回到相關專欄。收藏資訊保存在當前瀏覽器。
-3. **從後台驗證前台。** 在「內容管理」新增文章、指定分類與酒款，排程至台北時間下一分鐘。到期後重新整理專欄查看文章。將該酒廠下架，重新整理後文章仍可閱讀，關聯酒款和圖片入口會一起隱藏。重新上架酒廠後，原本已上架的商品才會回來。
+只搜尋商品名稱，會漏掉藏在製程或品飲筆記裡的線索。酒款圖鑑可以先選分類，再依關鍵字縮小範圍，依酒精濃度排序。篩選條件保留在網址，分享或重新整理後仍能看到相同條件。
 
-以下為本機桌機版實際畫面。點圖片可查看細節。
+| 指定酒廠，比較兩款威士忌 | 改用製程找酒 |
+| --- | --- |
+| [![搜尋霧嶺，酒精濃度由高至低](docs/screenshots/catalog-search.jpg)](docs/screenshots/catalog-search.jpg) | [![搜尋初填橡木桶，找到潮汐初桶](docs/screenshots/catalog-process.jpg)](docs/screenshots/catalog-process.jpg) |
+| 「霧嶺」找到 2 款，48% 排在 46% 前面 | 「初填橡木桶」找到 1 款「潮汐・初桶」 |
+
+**實測**　快速連續輸入「初」→「初填」→「初填橡木桶」，這三次輸入只發出 **1 次搜尋請求**。[Vue](Client/src/composables/useCatalog.js) 等輸入停頓 300 毫秒再查詢，取消過時請求並忽略舊回應。[EF Core](Data/BottleSearch.cs) 在資料庫篩選、排序與分頁，前台每頁顯示最多 6 款。[查看瀏覽器測試](tests/catalog_flow.cjs)
+
+## 02　酒廠暫停合作，個別酒款的停售決定要保留
+
+營運人員先將「霧嶺 夜航雪莉桶」設為停售，「霧嶺 12 年單一麥芽」仍在販售。若把旗下商品全部改成下架，日後就很難分辨哪一款應該恢復。
+
+[公開查詢](Data/Journal.cs)要求酒廠與商品都上架。營運人員只需切換酒廠狀態，兩款商品各自的上架設定保持不變。
+
+| Chrome 操作順序 | 夜航雪莉桶 | 12 年單一麥芽 | 前台符合筆數 |
+| --- | --- | --- | --- |
+| 篩選「霧嶺」與「威士忌」 | 可見 | 可見 | 2 |
+| 單獨下架夜航雪莉桶 | 下架 | 可見 | 1 |
+| 下架霧嶺蒸餾所 | 下架 | 隨酒廠隱藏 | 0 |
+| 重新上架霧嶺蒸餾所 | 仍下架 | 恢復顯示 | 1 |
+
+**後台實測**　同一個商品列表同時顯示「已下架」與「已上架／酒廠已下架，前台隱藏」。[查看酒廠恢復後的後台](docs/screenshots/stock-restored.jpg)
+
+![酒廠下架時，後台仍保留兩款商品各自的設定](docs/screenshots/stock-hidden.jpg)
+
+[前台下架時 0 款](docs/screenshots/public-hidden.jpg) · [恢復後只有 1 款](docs/screenshots/public-restored.jpg) · [上下架與圖片存取測試](tests/local_flow.py)
+
+## 03　兩位編輯同時改稿，如何保住雙方的修改？
+
+兩個分頁開啟同一篇文章。A 先儲存，B 繼續修改舊稿。直接採用最後一次送出的內容，會讓 A 的修改消失。
+
+**實測**　兩個分頁都從第 0 版開始。A 儲存後，重新開啟看到第 1 版與 A 的標題。B 送出時收到「文章已更新」提示，畫面仍保留 B 的標題，方便複製與核對。
+
+![編輯 B 送出舊版後收到衝突提示，表單仍保留編輯 B 的修訂](docs/screenshots/story-conflict.jpg)
+
+[後台](Controllers/DeskController.cs)先比對表單版本。若兩個請求同時通過檢查，EF Core 還會把原始 Revision 放進 SQL 更新條件。另一個[並行實驗](docs/stage-12.md)移除版本檢查後重現了覆寫，恢復檢查後第二次更新影響 0 筆。
+
+## 更多操作畫面
 
 | 七格蜂巢與分類推薦 | 酒款規格與風味筆記 |
 | --- | --- |
@@ -27,9 +61,9 @@ Vue 3 · Vite · ASP.NET Core 10 MVC · Bootstrap 5 · EF Core · SQLite
 | [![狀態、分類及排程](docs/screenshots/desk.jpg)](docs/screenshots/desk.jpg) | [![商品上下架](docs/screenshots/products.jpg)](docs/screenshots/products.jpg) | [![酒廠與旗下商品數](docs/screenshots/makers.jpg)](docs/screenshots/makers.jpg) |
 
 <details>
-<summary>年齡確認、黑熊果園與手機版畫面</summary>
+<summary>品牌互動 · 年齡確認與黑熊果園（含手機版）</summary>
 
-首次進入前台會先看到年齡確認。選「未滿 18 歲」會進入黑熊果園，按下播放可以聽到以 Web Audio 合成的短曲〈橘子晴天〉。返回確認頁後，成年訪客可繼續前往原本的網址。頁尾的「重新確認年齡」可以清除確認記錄，重新體驗兩條流程。
+成年訪客可繼續前往原網址，未滿 18 歲則進入黑熊果園。這是訪客自行確認年齡的互動設計。
 
 | 山嵐與流光描邊 | 黑熊果園彩蛋 |
 | --- | --- |
@@ -56,11 +90,9 @@ Vue 3 · Vite · ASP.NET Core 10 MVC · Bootstrap 5 · EF Core · SQLite
 | 下架如何影響文章和圖片 | 查詢時套用酒廠及商品的上架條件，保留原始關聯 | [Program.cs](Program.cs) · [CatalogController.cs](Controllers/CatalogController.cs) |
 | 如何處理上傳檔 | 先檢查格式與像素，解碼、轉正、縮圖，重新編碼成 JPEG | [Picture.cs](Data/Picture.cs) |
 
-## 四個可以從測試追到程式碼的案例
+## 其他技術決策
 
 **兩次新增都回傳 302，怎麼知道資料只存了一次？** 在[重送測試](tests/http_duplicate_submits.py)中，先前同一份酒廠表單送兩次，連圖片都存了兩份。現在[後台儲存流程](Data/EditorWrite.cs)把操作紀錄、主資料與圖片放在同一筆交易。測試同時比對回傳 ID 和資料庫筆數，重啟後再送仍只有一間酒廠、一張圖片。獨立開啟的新表單各有自己的金鑰，仍能新增同名資料。[故障實驗與保留紀錄的取捨](docs/stage-13.md)
-
-**兩位編輯都讀到第 3 版，最後版本是 4，就代表沒有覆蓋嗎？** 在暫存模型移除 `[ConcurrencyCheck]` 後，兩次儲存都成功，第二個標題覆蓋第一個，版本仍然是 4。保留檢查時，第二次更新影響 0 筆，後台提示重新開啟文章。[第十二階段的 SQL 對照、排程競爭與換圖回滾](docs/stage-12.md)
 
 **酒精濃度為什麼只剩百分號？** 在 Chrome 模擬商品缺少 `abv` 時，圖鑑仍顯示六張卡片。我的第一版修正加入 `Number.isFinite(b.abv)`。經 AI 協助審查與整合，圖鑑和收藏現在共用 [isBottleCard](Client/src/api/isBottleCard.js)，依後台規則接受 0 到 100 的有限數值。收到不完整的卡片會顯示重試，避免收藏快取保留錯誤資料。[原始回答、修正過程與驗證](docs/stage-11.md)
 
